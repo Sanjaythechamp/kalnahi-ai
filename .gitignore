@@ -1,0 +1,15 @@
+node_modules/
+.next/
+.next-pilot/
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+*.log
+.kalnahi/
+*.pem
+*.key
+*client_secret*.json
+.vercel/
+tmp/
+.private-voices/

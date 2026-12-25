@@ -1,0 +1,95 @@
+# kalNahi AI
+
+For account sign-in, scheduled review reminders, usage tracking, durable Google receipts, live checks and cross-device service links, see [Cloud pilot](CLOUD-PILOT.md). The local release instructions below apply when the cloud settings are blank.
+
+A voice and text assistant for coordinating work and household errands. One request can produce several editable actions. Every outgoing email and Google Calendar write has a separate review step.
+
+**Current release** · Private single-user pilot · Next.js App Router, React, TypeScript, Node.js and Zod
+
+[Desktop](preview/App.png) · [Mobile](preview/AppPhone.png) · [Review](preview/Review.png) · [Service conflict](preview/Conflict.png) · [Original offline design](kalNahi.html)
+
+## Start the application
+
+Use Node.js 24 LTS and npm. From the project directory run these commands once for a fresh checkout.
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd start
+```
+
+Open [kalNahi AI on this computer](http://127.0.0.1:3210/). Use the same hostname for each session. Browser storage is specific to that origin. The original `kalNahi.html` is a separate, scripted layout preview. It cannot connect to this backend.
+
+For development use `npm.cmd run dev` instead of `npm.cmd start`. Both use port 3210. Stop the current process before rebuilding or switching modes. An actively running server has an in-memory connection session. Restarting it clears temporary API credentials.
+
+## First run without credentials
+
+1. Choose **Follow up and block time**. Review the wording, then send the request to the local planner. The sample address uses example.com. Leave it as a draft.
+2. Review the two actions. Change the date, time or recipient. Approve the plan. Open **Tasks** to see one draft and one local calendar block.
+3. Open **Chat → RO service**. Submit the example and approve the service request.
+4. Select **Open provider view**. The second tab acts as an independent provider on this computer. Open requests refresh while the owner tab is visible. Pick the same time as the saved focus block and quote ₹350.
+5. Return to the first tab and select **Refresh offer**. Check the time conflict and the ₹0 limit. Ask for a free visit at another time. In the provider tab refresh and submit a new offer.
+6. Review the date and terms. Approving the ₹0 offer records the visit and shows a reference. In **Calendar**, select the visit date and **Export day** to download an iCalendar file.
+
+The local planner uses rules for common English and Romanized Hindi phrases. It can split requests, create drafts and block time. Review each result, particularly ambiguous dates. The app checks local overlaps and the visit fee. Preferred windows in free text still require your review. The local provider flow demonstrates an agreement between two tabs. It does not contact a repair company.
+
+## Connect Sarvam
+
+Set `SARVAM_API_KEY` in the server environment or the project's private `.env.local` file and restart the app. The server uses this configuration for all users. Built-in reminder voice previews work without a key.
+
+| Feature | Use it | Integration |
+| --- | --- | --- |
+| Speech input | Voice → Record or Upload clip → Check your request | [Saaras v4](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) with language detection and code mixing. Recording stops at 28 seconds. |
+| Structured plan | Submit a request by voice or text | [Sarvam 105B](https://docs.sarvam.ai/api/token-factory/chat-completions) through the v2 API. The server validates the schema before review. |
+| Spoken reply | Press Listen on an assistant response | [Bulbul v4 Flash](https://docs.sarvam.ai/api-reference/text-to-speech/convert). Choose English, Hindi or Hinglish in Settings. |
+| Service plan | + → Read an agreement or invoice → Extract | [Document AI](https://docs.sarvam.ai/doc-ai/extract/overview) accepts one PDF, JPEG or PNG under 5 MB. Check source wording before relying on the result. |
+
+Example for voice testing
+
+> Priya ko meeting ke liye follow-up bhejo aur kal shaam 3 baje portfolio ke liye 30 minutes block karo.
+
+Check the transcript, fill in the missing address, and correct the time if needed. Try a request with a different name, duration and date to verify live planning. A failed model call should leave the request available for editing. It must never be treated as a successful action.
+
+**Data and cost** · Sarvam calls consume credits. See [current prices](https://www.sarvam.ai/api-pricing). No automatic credit purchases are implemented. ₹500 is the project budget, not a software-enforced spending cap. Each live planning request sends the current instruction, display name, selected language, up to six recent chat messages, available busy-time context and any attached evidence fields. Completed recordings and documents go to Sarvam for processing. For a trial use short clips and a redacted single page. Detach evidence before unrelated requests.
+
+## Optional Gmail and Google Calendar
+
+On **Today**, choose **Draft email**, enter the recipient and message, and review the draft. **Open in email app** opens a compose window when Gmail is disconnected. To send directly from kalNahi with a receipt, connect Google using the steps below.
+
+1. Enable Gmail API and Google Calendar API in a Google Cloud project. Configure the [OAuth consent screen](https://developers.google.com/workspace/guides/configure-oauth-consent) with your demo account as a test user.
+2. Create a **Web application** client. Add `http://127.0.0.1:3210/api/callback` as an exact authorized redirect URI. Keep Google secrets out of the browser.
+3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env.local` and restart the server.
+4. In **Settings** connect Google. Check the displayed account. Review a saved draft or local block individually to send or create it. Use an address you control when testing.
+
+The app requests identity, [Gmail send](https://developers.google.com/workspace/gmail/api/auth/scopes), [calendar free/busy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) and [owned calendar event access](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert). The app does not read incoming Gmail or copy all Google events. When connected, availability is checked before accepting a visit and again before creating an event on Google Calendar. Local blocks and .ics exports work independently. If a write is uncertain, check the account manually before making another request.
+
+## WhatsApp and missed calls
+
+On **Today**, select **Draft WhatsApp**. Enter the full phone number with its country code and the message, then approve the draft. **Open in WhatsApp** opens that conversation with the text filled in. Press **Send** inside WhatsApp. Back in kalNahi, you can mark the message as sent yourself. You can also start from Chat with a request such as “WhatsApp +1 202-555-0142 saying I'll call at six.” Use a number you control for a real test.
+
+Select **Check missed calls** or ask “Any missed calls?” in Chat. Choose a supported call-history export from your phone to review outstanding callbacks. The list reflects the selected file. A newer export is needed to see later calls. Review stays in the open workspace session. Use the call link to open your dialer and decide when to call.
+
+## Persistence and boundaries
+
+- Browser storage contains chat, settings, saved tasks, pending plans, extracted document fields, service links and receipts on this device. Use a trusted browser profile. **Settings → Clear local workspace** clears these browser records.
+- Provider records live in `.kalnahi/requests` on this computer. Access links expire after 48 hours. File contents remain on disk after expiry. Protect this folder. Do not share, commit or publish it. Disconnecting Google or clearing the workspace does not reverse an external action.
+- A review date flags the task on Today. Settings can enable browser alerts for the current tab. Sending from WhatsApp and placing a callback are manual actions.
+- The server binds to loopback. Do not expose it through a tunnel. A public launch requires per-user authentication, isolated durable storage, HTTPS, secure token handling and retention controls, persistent duplicate protection, usage limits and a scheduled worker. The initial concept and sprint goals are in [BUILD-PLAN.md](BUILD-PLAN.md).
+
+## Verification
+
+```powershell
+npm.cmd run check
+npm.cmd test
+npm.cmd run build
+```
+
+The automated suite tests English and Hinglish parsing, time windows, conflict checks, email input validation, provider permissions, stale offer rejection, calendar export and service contracts. Network tests use stubbed responses. No account, paid API call or email is required to run them.
+
+Before showing the live version, run a short recording and check the editable transcript, execute a calendar block, listen to the response and inspect a redacted agreement. Validate any Google integration with a dedicated test account. Keep the local fallback and live results clearly identified in the demo.
+
+### Personal voices
+
+On the app server, install `chatterbox-tts` into a Python 3.11 virtual environment and run `python scripts/voice_server.py` from that environment alongside Next.js. The first launch downloads the Chatterbox Multilingual weights. The engine listens on loopback port 3212.
+
+In Settings, select a reminder style, confirm the speaker's permission, and record or upload 3–30 seconds of clear speech. Preview the generated sentence and choose **Use this voice**. Reminders and Listen use that profile. Each profile is saved in the current browser for the current workspace. **Delete saved voice** removes the stored sample. Select **Off** to stop using a profile while keeping it for later.

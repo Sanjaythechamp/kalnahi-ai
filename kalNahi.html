@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<meta name="theme-color" content="#f7f8fb"/>
+<title>kalNahi AI · Interactive preview</title>
+<style>
+:root{color-scheme:light;--bg:#f7f8fb;--bar:#ffffffdf;--card:#fff;--ink:#181a22;--muted:#646a78;--line:#e6e8ee;--soft:#f4f5f8;--active:#e9ebf1;--blue:#2463de;--btn:#1b1c22;--btnink:#fff;--shadow:0 3px 10px #26365c04,0 1px 2px #26365c05;--mint:#0c805d;--mintbg:#e0f8ed;--bluebg:#eaf2ff;--orange:#a85a0a;--orangebg:#fff2df;--violet:#7451d7;--violetbg:#f1edff;--pink:#ca476f;--pinkbg:#ffeaf1;--glass:linear-gradient(110deg,#eff5ff 1%,#edf2ff 44%,#e8e5ff 78%,#ffece8);--low:0 10px 45px #3a478712;--max:1104px}
+:root.dark{color-scheme:dark;--bg:#101116;--bar:#121319e6;--card:#1b1c23;--ink:#f6f7fc;--muted:#acb0bf;--line:#2e303b;--soft:#262833;--active:#343747;--blue:#92b9ff;--btn:#f6f7ff;--btnink:#181923;--shadow:none;--mint:#64dab2;--mintbg:#123e38;--bluebg:#203563;--orange:#fcbd7a;--orangebg:#442f1c;--violet:#b29aff;--violetbg:#30294a;--pink:#ff90b9;--pinkbg:#452638;--glass:linear-gradient(108deg,#192336,#1f243b 42%,#312952 76%,#3e2a43);--low:0 8px 45px #0003}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit;letter-spacing:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:500;transition:background .2s,transform .18s,filter .18s;text-align:inherit}
+button:active{transform:scale(.975)}
+button:disabled{cursor:default;opacity:.5}
+button:focus-visible,input:focus-visible{outline:3px solid #6e95ff;outline-offset:3px}
+@media(hover:hover){button:hover{filter:brightness(.95)}.row:hover,.icon:hover,.tab:hover,.date:hover{background:var(--soft)}.primary:hover{opacity:.89}.orb:hover{transform:scale(1.035)}.link:hover{text-decoration:underline}}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-weight:600;text-wrap:balance;line-height:1.18}
+h1{font-size:clamp(35px,3.65vw,48px);letter-spacing:-.052em}
+h2{font-size:21px;letter-spacing:-.035em}h3{font-size:17px;letter-spacing:-.025em}
+strong,b{font-weight:600}
+svg{display:block;flex-shrink:0}
+.i{width:20px;height:20px}
+.muted,small{color:var(--muted)}small{font-size:13px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.inline,.between,.actions,.brand,.header,.title,.bar,.tools,.compose,.row,.datebar,.event,.tag,.bubblehead{display:flex;align-items:center;gap:12px}
+.inline>div,.row>div,.bubble{min-width:0}
+.between,.header,.title,.bar,.datebar{justify-content:space-between}
+.primary,.secondary,.bluebtn,.chip{padding:11px 18px;border-radius:14px;font-size:14px;font-weight:550;line-height:1.35}
+.primary{background:var(--btn);color:var(--btnink)}
+.secondary{background:var(--soft);color:var(--ink)}
+.bluebtn{background:#2663e8;color:white}
+.chip{border:1px solid var(--line);border-radius:30px;background:var(--card);font-size:13px;padding:9px 14px}
+.chip .i,.link .i,.tag .i,.secondary .i,.bluebtn .i,.primary .i{width:17px;height:17px}
+.link{color:var(--blue);font-size:14px;gap:4px;line-height:1.4}
+.icon,.avatar{border-radius:50%;width:38px;height:38px;flex:none}
+.avatar{background:linear-gradient(145deg,#e3eaff,#c3d3fd);color:#324c92;font-size:15px;font-weight:600;box-shadow:inset 0 0 0 1px #abbde350}
+header{position:sticky;top:0;background:var(--bar);border-bottom:1px solid var(--line);backdrop-filter:blur(25px);z-index:8}
+.header{margin:auto;width:min(var(--max),92%);height:76px;position:relative}
+.brand{font-size:23px;letter-spacing:-1.1px;font-weight:650;gap:9px;white-space:nowrap}
+.brand b{color:var(--blue);font-weight:550;font-size:.78em;letter-spacing:-.55px}
+nav{border-radius:40px;background:var(--soft);padding:4px;display:flex;align-items:center;position:absolute;left:50%;transform:translateX(-50%);gap:2px}
+.tab{border-radius:32px;font-size:14px;padding:9px 18px;color:var(--muted);letter-spacing:-.15px}
+.tab .i{height:17px;width:17px}
+.tab[aria-current=page]{color:var(--ink);background:var(--card);box-shadow:0 1px 5px #18204d16,0 1px 1px #18204d08}
+.tools{gap:11px}.tools>.icon{color:var(--muted)}
+main{width:min(var(--max),92%);margin:32px auto 0}
+.hero{border-radius:30px;position:relative;padding:35px 4%;overflow:hidden;background:var(--glass);isolation:isolate;box-shadow:inset 0 0 0 1px #809bea12}
+.hero:before{content:"";position:absolute;inset:0;z-index:-2;background:radial-gradient(ellipse 38% 115% at 10% -50%,#ffffffa1,transparent),radial-gradient(ellipse 40% 50% at 80% 97%,#ffa8de4d,transparent),radial-gradient(ellipse 50% 72% at 53% 131%,#83cdf6a1,transparent)}
+.dark .hero:before{opacity:.22}
+.eyebrow{font-size:14px;font-weight:500;color:var(--muted);letter-spacing:-.15px;display:flex;align-items:center;gap:8px}
+.eyebrow .i{color:#f2a220;width:19px;height:19px}
+.hero h1{margin:9px 0 8px}.hero p{font-size:16px;color:var(--muted);letter-spacing:-.2px}
+.hero .compose{margin-top:26px;width:min(63%,585px);background:var(--bar);border:1px solid #ffffff75}
+.dark .hero .compose{border-color:#ffffff21}
+.compose{background:var(--card);padding:9px;border:1px solid var(--line);box-shadow:0 4px 18px #30367a09,0 1px 4px #2d4d7a05;border-radius:24px;gap:7px;position:relative}
+.compose:focus-within{box-shadow:0 0 0 3px #749dfe4f}
+.compose input{background:none;flex:1;min-width:0;border:none;outline:none;padding:8px 0;font-size:16px;letter-spacing:-.2px}
+.compose input::placeholder{color:var(--muted)}
+.compose .icon{color:var(--muted)}.compose .primary{border-radius:17px;min-height:42px}
+.compose .primary .i{width:20px;height:20px}
+.orb{position:absolute;right:5.6%;top:50%;translate:0 -50%;width:26%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#ffffff9c 30%,#ffffff36 57%,transparent 70%)}
+.orb>svg,.pearl>svg{overflow:visible;width:100%;height:auto;filter:drop-shadow(0 18px 18px #665aca30)}
+.silk{transform-origin:150px 150px;animation:drift 18s ease-in-out infinite alternate}
+.silk.b{animation-duration:12s;animation-direction:alternate-reverse}
+@keyframes drift{from{transform:rotate(-12deg) scale(1)}to{transform:rotate(45deg) scale(1.09)}}
+.grid{display:grid;grid-template-columns:1.38fr 1fr;gap:32px;margin-top:31px}
+.grid>*,.content{min-width:0}
+.title{margin-bottom:15px;min-height:28px;gap:8px}
+.title h2,.sectionTitle{display:flex;gap:10px;align-items:center}
+.count{font-weight:600;font-size:13px;letter-spacing:0;min-width:22px;height:22px;display:inline-grid;place-items:center;border-radius:50%;background:var(--active);color:var(--muted)}
+.count.hot{background:var(--orangebg);color:var(--orange)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:23px;box-shadow:var(--shadow);overflow:hidden}
+.pad{padding:23px}
+.tone{width:46px;height:46px;border-radius:15px;display:inline-grid;place-items:center;flex:none;background:var(--bluebg);color:var(--blue)}
+.tone .i{width:23px;height:23px}.purple{background:var(--violetbg);color:var(--violet)}.green{background:var(--mintbg);color:var(--mint)}.rose{background:var(--pinkbg);color:var(--pink)}.amber{background:var(--orangebg);color:var(--orange)}
+.tag{border-radius:8px;font-size:12px;font-weight:550;letter-spacing:-.05px;gap:5px;padding:5px 9px;width:max-content;max-width:100%}
+.service p{font-size:16px;line-height:1.5;letter-spacing:-.18px;margin:16px 0 12px}
+.file{font-size:13px;color:var(--muted);gap:7px;font-weight:500}
+.file .i{width:16px;height:16px}.file .i:first-child{color:var(--blue)}
+.actions{gap:10px;flex-wrap:wrap}.service .actions{margin-top:19px}
+.row{width:100%;text-align:left;justify-content:flex-start;gap:13px;padding:17px 21px;min-height:77px}
+.row .i:last-child:not(:first-child){margin-left:auto;color:var(--muted);width:16px;height:16px}
+.row+.row,.event+.event{border-top:1px solid var(--line)}
+.row h3{font-size:15.5px;margin-bottom:3px;overflow-wrap:anywhere}
+.row small{display:block;overflow-wrap:anywhere}.row .tone{width:40px;height:40px;border-radius:13px}.row .tone .i{width:21px;height:21px}
+.second{margin:27px 0 13px}
+.datebar{gap:5px;padding:15px 16px 17px;border-bottom:1px solid var(--line)}
+.date{border-radius:15px;flex:1;flex-direction:column;gap:6px;color:var(--muted);font-size:12px;padding:9px 2px;min-width:30px}
+.date span{font-size:16px;line-height:1.4;font-weight:600;color:var(--ink)}
+.date[aria-pressed=true]{background:#2764e8;box-shadow:0 4px 10px #2864e824;color:white}
+.date[aria-pressed=true] span{color:white}
+.date[aria-pressed=false].today{background:var(--bluebg);color:var(--blue)}
+.date[aria-pressed=false].today span{color:var(--blue)}
+.event{padding:21px 0;gap:16px;justify-content:flex-start;text-align:left;width:100%}
+.event time{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted);display:flex;align-items:center;justify-content:flex-end;width:62px;flex:none}
+.event i{width:4px;height:38px;border-radius:5px;flex:none}
+.event b{display:block;margin-bottom:2px;letter-spacing:-.25px}
+.eventList{padding:0 20px}.eventList .event:first-child{padding-top:24px}
+.empty{padding:30px 18px;text-align:center;color:var(--muted)}
+.note{font-size:13px;color:var(--muted);line-height:1.55}
+footer{width:min(var(--max),92%);margin:36px auto 0;padding:16px 0 22px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+footer .link{font-size:12px;color:var(--muted)}
+.pagehead{margin:12px 0 24px}.pagehead h1{font-size:36px}.pagehead p{color:var(--muted);margin-top:7px}
+.narrow{max-width:790px;margin:auto}
+.tabs{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:18px}
+.tabs .chip[aria-pressed=true]{background:var(--btn);color:var(--btnink);border-color:transparent}
+.chat{height:clamp(430px,calc(100dvh - 255px),740px);display:flex;flex-direction:column;padding:20px;gap:18px}
+.feed{min-height:0;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;display:flex;flex-direction:column;gap:16px;flex:1;padding:4px 6px}
+.bubble{flex-shrink:0;background:var(--soft);max-width:min(85%,510px);align-self:flex-start;padding:14px 17px;border-radius:19px 19px 19px 5px;white-space:pre-line;overflow-wrap:anywhere}
+.bubble.mine{background:#2663e8;color:#fff;align-self:flex-end;border-radius:19px 19px 5px 19px}
+.bubble .link{display:flex;margin-top:10px}
+.chatbottom{display:grid;gap:14px;margin-top:auto;background:var(--card);padding:10px 0 5px;z-index:2}
+.bubblehead{font-size:13px;font-weight:600;color:var(--muted);gap:7px}
+dialog{background:var(--card);color:var(--ink);width:min(478px,94%);max-width:100%;border:1px solid var(--line);box-shadow:0 30px 130px #101d4633;border-radius:27px;padding:26px;max-height:90dvh;overscroll-behavior:contain}
+dialog::backdrop{background:#121b343d;backdrop-filter:blur(8px)}
+body:has(dialog[open]){overflow:hidden}
+dialog .bar{margin-bottom:18px}dialog .bar .icon{background:var(--soft);width:32px;height:32px}
+dialog .actions{margin-top:20px}
+dialog .actions button{flex:1}
+dialog .row{padding:14px 4px}.facts{padding:16px;background:var(--soft);border-radius:16px;display:grid;gap:12px;font-size:14px}.facts .between{text-align:right;align-items:flex-start}.facts .between>span:first-child{text-align:left;color:var(--muted)}.facts b{max-width:65%;overflow-wrap:anywhere}
+mark{background:#ffe2819e;color:inherit;border-radius:2px}.dark mark{background:#90661f}
+.history{list-style:none;padding:0;margin:0 0 0 5px;display:grid;gap:14px}
+.history li{font-size:14px;padding-left:21px;position:relative}
+.history li:before{content:"";position:absolute;top:6px;left:0;width:8px;height:8px;background:var(--blue);border-radius:50%}
+.history li+li:after{content:"";position:absolute;bottom:calc(100% - 1px);left:3px;background:var(--line);height:12px;width:2px}
+.history small{display:block;margin-top:2px}
+dialog.voice{width:100vw;height:100dvh;max-height:100dvh;max-width:100vw;padding:0;border:0;border-radius:0;background:radial-gradient(ellipse 55% 50% at 50% 42%,#8378fb25,transparent),var(--bg)}
+.voice .bar{height:76px;margin:0 auto;width:min(94%,1200px)}.voice .bar .icon{background:var(--card);width:42px;height:42px}
+.voicebody{margin:auto;display:flex;min-height:calc(100dvh - 100px);flex-direction:column;align-items:center;justify-content:center;text-align:center;width:min(88%,620px);padding:8px 0 38px}
+.pearl{width:clamp(205px,min(47dvh,78vw),445px);margin-top:-3dvh}
+.voicebody h1{font-size:clamp(30px,3.3vw,43px);margin:5px 0 12px}
+.voicebody p{font-size:clamp(17px,2vw,21px);line-height:1.55;max-width:520px;letter-spacing:-.35px}
+.voicebody .actions{justify-content:center;flex-wrap:nowrap;margin:27px 0 19px}
+.voicebody .primary{flex:auto;border-radius:28px;padding:15px 25px;font-size:16px}
+.voicebody .chip{padding:9px 18px;flex:auto}.voicebody .eyebrow{justify-content:center}
+.live .silk{animation-duration:1.3s}.live .pearl{animation:pulse 1.2s infinite alternate}
+@keyframes pulse{to{transform:scale(1.065)}}
+@media(max-width:980px){
+ .grid{gap:20px;grid-template-columns:1.24fr 1fr}.hero{padding:30px 3.4%}.orb{right:3%;width:30%}
+ .hero .compose{width:64%}.hero p{font-size:15px}.eventList{padding:0 15px}.event{gap:11px}.datebar{padding:13px}.tab{padding:9px 12px}.pad{padding:19px}.service .tag{display:none}.header,.tools{gap:8px}.tools .tag{display:none}
+}
+@media(max-width:760px){.tools .tag{display:inline-flex}
+ .header{height:63px}.brand{font-size:21px}.brand svg{width:30px}.avatar{width:33px;height:33px}
+ nav{position:fixed;inset:auto 0 0;transform:none;width:100%;padding:7px 8px max(env(safe-area-inset-bottom),9px);border-radius:0;background:var(--bar);border-top:1px solid var(--line);backdrop-filter:blur(26px);z-index:9}
+ header{backdrop-filter:none;background:var(--card)}.tab{flex-direction:column;gap:4px;font-size:11px;font-weight:550;padding:5px;flex:1}
+ .tab .i{width:21px;height:21px}.tab[aria-current=page]{color:var(--blue);box-shadow:none;background:none}
+ main{margin-top:19px}.hero{padding:25px 22px 21px;border-radius:25px}.hero .compose{width:100%;margin-top:22px}
+ .hero h1{font-size:clamp(28px,5vw,36px)}.hero p{max-width:70%;font-size:14px}.orb{width:161px;right:2%;top:34%}.eyebrow{font-size:13px;gap:5px}
+ .grid{display:flex;flex-direction:column;gap:24px;margin-top:24px}.title{margin-bottom:12px}.second{margin-top:24px}.title h2{font-size:19px}
+ .event{gap:16px;padding:18px 0}.eventList{padding:0 19px}
+ footer{margin-top:26px;padding-bottom:calc(95px + env(safe-area-inset-bottom));font-size:11px}
+ .compose{padding:7px;border-radius:21px;gap:4px}.compose .primary{width:44px;height:42px;padding:0}.compose .primary span{display:none}
+ .chat{padding:15px;height:max(416px,calc(100dvh - 256px));gap:8px}.chatbottom{gap:10px}.chatbottom .chip{padding:8px 11px}
+ .pagehead h1{font-size:31px}.pagehead{margin:19px 0}.voice .bar{padding:0 6px}.pearl{margin:0 auto 12px}
+}
+@media(min-width:561px) and (max-width:760px){.orb{width:131px;top:31%;right:4%}} @media(max-width:560px){
+ .hero h1{max-width:69%;font-size:clamp(29px,7vw,34px);line-height:1.08;margin:12px 0 9px}.hero h1 span{display:block;width:max-content}
+ .orb{width:min(39%,145px);right:1%;top:32%}.hero p{font-size:13px;max-width:100%;position:relative;pointer-events:none}.hero .compose{margin-top:17px}
+ .card{border-radius:20px}.row{padding:16px}.pagehead .secondary{padding:11px}
+ .service p{font-size:15px}.service .actions button{padding:12px 15px}
+ .voicebody .actions{margin-top:21px}.voicebody p{font-size:18px}
+ dialog{padding:21px}.feed{padding:0}.chat .actions{gap:7px}
+}
+@media(max-width:375px){
+ .tools .tag{display:none}.hero{padding:20px 14px 16px}.orb{width:37%;right:0;top:29%}.hero h1{font-size:clamp(23px,6.8vw,26px)}.hero p{font-size:12px}
+ .compose input{font-size:14px}.service .actions button{font-size:13px;padding:11px}
+ .pad{padding:16px}.datebar{padding:10px}.eyebrow{font-size:12px}footer.between{flex-wrap:wrap}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header><div class="header" id="header"></div></header>
+<main id="main"></main>
+<footer class="between"><span>Interactive preview · Sample data only</span><button class="link" data-act="reset">Reset preview</button></footer>
+<dialog id="sheet" aria-labelledby="sheetTitle"></dialog>
+<script>
+'use strict';
+
+const paths={
+ sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0',
+ moon:'M21 13.5A9 9 0 0 1 10.5 3 9.1 9.1 0 1 0 21 13.5Z',
+ home:'M3 10l8-7q1-1 2 0l8 7v9q0 2-2 2h-5v-7h-4v7H5q-2 0-2-2Z',
+ chat:'M21 11.5c0 5-4 8.5-9 8.5-1.4 0-2.8-.2-4-.8L3 21l1.4-4.8A8 8 0 0 1 3 11.5C3 6.5 7 3 12 3s9 3.5 9 8.5ZM8 10h8m-8 4h5',
+ tasks:'m3 6 2 2 4-4m3 2h9M3 14l2 2 4-4m3 2h9m-9 6h9',
+ calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7.5 3v4m9-4v4M3 10h18m-14 4h1m4 0h1m4 0h.1M7 17h1m4 0h1',
+ drop:'M12 2Q8 7 6 10a7.1 7.1 0 1 0 12 0Q16 7 12 2Zm-3.5 12q0 3 3 3.5',
+ people:'M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM3 21v-2q0-4 4-4h6q4 0 4 4v2m0-17a4 4 0 0 1 0 8m2 3q3 1 3 5',
+ wifi:'M2 8q10-9 20 0M5 12q7-6 14 0M8.5 16q3.5-3 7 0M12 20h.01',
+ wave:'M3 10v4m4-8v12m5-16v20m5-15v10m4-7v4',
+ add:'M12 5v14M5 12h14',close:'m6 6 12 12M18 6 6 18',
+ send:'M12 20V4m-7 7 7-7 7 7',right:'m9 6 6 6-6 6',
+ file:'M6 2h8l5 5v13q0 2-2 2H6q-2 0-2-2V4q0-2 2-2Zm7 0v6h6m-11 5h7m-7 4h5',
+ open:'M6 18 18 6M7 6h11v11',check:'m4 12 5 5L20 6',
+ clock:'M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0ZM12 7v5l3 2',
+ sendmail:'M2 11 22 2 13 22l-2-9-9-2ZM11 13 22 2',
+ download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+ edit:'m4 15 12-12 5 5-12 12-6 1Zm10-10 5 5',
+ plus:'M5 12h14M12 5v14', focus:'M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0ZM16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0ZM12 12h.01'
+};
+function icon(k){return `<svg aria-hidden="true" class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`}
+function mark(){return `<svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true">
+<path fill="#6f54f7" d="M18 39C-3 36-3 12 13 3c7-4 13 4 8 11Q9 29 18 39"/>
+<path fill="#2763ed" d="M9 32Q15 9 32 6c10-1 10 12-1 15Q16 24 9 32"/>
+<path fill="#44b7fc" d="M13 30Q25 18 35 29c6 8-4 13-11 8Z"/>
+</svg>`}
+function brand(){return `<span class="brand">${mark()}<span>kalNahi <b>AI</b></span></span>`}
+// A continuous series of fine contours makes a translucent, slowly turning voice orb.
+function orb(id){
+ const curve=(n)=>Array.from({length:62},(_,k)=>{
+   const q=k/61,s=4*Math.sin(q*4);
+   return `<path d="M-5 ${102+q*143} Q${68+q*43} ${12+q*248} ${155+s} ${117+q*65} T315 ${47+q*102}" opacity="${.06+Math.pow(Math.sin(q*6),6)*.23}" stroke="white" stroke-width="${n}"/>`;
+ }).join('');
+ return `<svg viewBox="0 0 300 300" aria-hidden="true"><defs>
+ <clipPath id="clip${id}"><circle cx="150" cy="150" r="116"/></clipPath>
+ <linearGradient id="body${id}" x2=".75" y2="1"><stop stop-color="#b0fbff"/><stop offset=".23" stop-color="#65c4ff"/><stop offset=".44" stop-color="#5272fa"/><stop offset=".62" stop-color="#8052fa"/><stop offset=".87" stop-color="#f9bdf6"/><stop offset="1" stop-color="#fffbee"/></linearGradient>
+ <linearGradient id="blue${id}" x1="0" y1="0" x2=".95" y2=".52"><stop stop-color="white"/><stop offset=".23" stop-color="#34dffe"/><stop offset=".66" stop-color="#2834f0"/><stop offset="1" stop-color="#b073ff"/></linearGradient>
+ <linearGradient id="pink${id}" x2=".18" y2="1"><stop stop-color="#ffd3ff"/><stop offset=".45" stop-color="#ffb7ef"/><stop offset=".67" stop-color="#955eff"/><stop offset="1" stop-color="#fbe5ff"/></linearGradient>
+ <radialGradient id="rim${id}"><stop offset=".62" stop-color="white" stop-opacity="0"/><stop offset=".87" stop-color="white" stop-opacity=".17"/><stop offset=".97" stop-color="white" stop-opacity=".69"/><stop offset="1" stop-color="#d7cfff"/></radialGradient>
+ <filter id="blur${id}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"/></filter>
+ </defs>
+ <circle cx="150" cy="150" r="139" fill="none" stroke="white" opacity=".38"/>
+ <circle cx="150" cy="150" r="128" fill="#fcfdff" fill-opacity=".25" stroke="white" stroke-opacity=".66"/>
+ <g clip-path="url(#clip${id})">
+ <circle cx="150" cy="150" r="116" fill="url(#body${id})"/>
+ <g class="silk b"><path d="M8 145Q82 23 145 104T286 46L282 188C154 220 95 74 8 145" fill="url(#pink${id})"/>
+ <path d="M18 117Q77 20 151 110T280 56" fill="none" stroke="#fff8fc" stroke-width="14" filter="url(#blur${id})"/>
+ <path d="M0 197C110 337 155 62 304 147Q251 272 153 256T0 197" fill="url(#blue${id})"/>
+ <path d="M5 204C90 299 170 64 312 146" fill="none" stroke="#cceaff" stroke-width="19" filter="url(#blur${id})"/>
+ </g>
+ <g class="silk"><path d="M0 150C86 0 162 273 292 65L300 190Q219 294 112 170T0 244" fill="url(#blue${id})" opacity=".71"/>
+ <path d="M0 153C86 0 162 273 292 65" fill="none" stroke="#d8fbff" stroke-width="13" filter="url(#blur${id})"/>
+ <path d="M3 161C83 12 150 278 298 68" fill="none" stroke="#f9ffff" stroke-width="1.9" opacity=".85"/>
+ <path d="M30 177Q77 74 156 173T286 135Q218 297 111 210T30 177" fill="url(#pink${id})" opacity=".61"/>
+ <g fill="none" transform="rotate(-4 150 150)">${curve(.8)}</g></g>
+ <ellipse cx="135" cy="70" rx="82" ry="21" transform="rotate(-22 135 70)" fill="white" opacity=".72" filter="url(#blur${id})"/>
+ <circle cx="150" cy="150" r="116" fill="url(#rim${id})"/>
+ </g><circle cx="150" cy="150" r="116" stroke="white" fill="none" stroke-width="1.4" opacity=".8"/></svg>`
+}
+const $=s=>document.querySelector(s);
+const key='kalnahi-design-v1';
+const seed=()=>({stage:0,follow:false,focus:false,tasks:[],chat:[],done:[],dark:matchMedia('(prefers-color-scheme: dark)').matches});
+let state=seed();
+try{const cached=JSON.parse(localStorage.getItem(key));if(cached&&Array.isArray(cached.tasks))state={...state,...cached}}catch{}
+function save(){try{localStorage.setItem(key,JSON.stringify(state))}catch{}}
+const safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const control=(act,txt,cl='primary',ic='')=>`<button class="${cl}" data-act="${act}">${ic?icon(ic):''}${txt}</button>`;
+const icbtn=(act,ic,label,cl='icon')=>`<button type="button" class="${cl}" data-act="${act}" aria-label="${label}" title="${label}">${icon(ic)}</button>`;
+const tone=(ic,cl='')=>`<span class="tone ${cl}">${icon(ic)}</span>`;
+let page='Today',day=24,filter='All',draft='',voiceTimer,lang='Hinglish';
+const panel=$('#sheet');
+const navigation={Today:'home',Chat:'chat',Tasks:'tasks',Calendar:'calendar'};
+const dates=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+const names=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+function items(){
+ const who={id:'priya',symbol:'people',color:'purple',title:'Meeting with Priya',sub:state.follow?'Follow-up sent · Awaiting a reply':'Waiting for Priya to confirm',group:'In progress'};
+ const wifi={id:'wifi',symbol:'wifi',color:'green',title:'Broadband complaint',sub:'Ticket #4821 · Awaiting a reply',group:'In progress'};
+ const ro={id:'ro',symbol:'drop',color:'',title:'RO service',sub:['Review the ₹350 visit fee','Confirm the ₹0 visit on Saturday','Confirmed · Sat, 26 Dec at noon'][state.stage],group:state.stage===2?'Done':'Needs you'};
+ const focus={id:'focus',symbol:'focus',color:'rose',title:'Portfolio focus block',sub:'Added to 24 Dec · 3:00–3:30 PM',group:'Done'};
+ return [ro,who,wifi,...(state.focus?[focus]:[]),...state.tasks.map((t,i)=>({id:'own'+i,symbol:'tasks',color:state.done.includes(i)?'green':'purple',title:t,sub:'Personal task · Saved on this device',group:state.done.includes(i)?'Done':'In progress'}))];
+}
+function row(t){return `<button data-act="${t.id}" class="row">${tone(t.group==='Done'?'check':t.symbol,t.group==='Done'?'green':t.color)}<div><h3>${safe(t.title)}</h3><small>${safe(t.sub)}</small></div>${icon('right')}</button>`}
+function events(d){
+ const list=d===24?[[600,30,'Design review','violet','Google Meet'],[660,60,'Client presentation','blue','Work'],[780,45,'Lunch with Neha','orange','Indiranagar'],[1020,30,'Weekly planning','mint','Personal']]:d===26?[[660,60,'Client demo','blue','Keep this slot free of other bookings']]:[];
+ if(state.stage===2&&d===26)list.push([720,60,'RO service','mint','Home · ₹0 visit fee']);
+ if(state.focus&&d===24)list.push([900,30,'Portfolio focus block','pink','Personal']);
+ return list.sort((a,b)=>a[0]-b[0]);
+}
+function available(d,start,minutes){return events(d).every(([a,len])=>start>=a+len||start+minutes<=a)}
+function time(m){return `${Math.floor(m/60)%12||12}:${String(m%60).padStart(2,'0')} ${m>=720?'PM':'AM'}`}
+function schedule(){
+ return `<div class="card"><div class="datebar">${dates.map((a,i)=>`<button data-act="day${i+21}" class="date ${i===3?'today':''}" aria-pressed="${day===i+21}" aria-label="${names[i]}, ${i+21} December">${a}<span>${i+21}</span></button>`).join('')}</div>
+ <div class="eventList">${events(day).map(([t,len,n,c,place])=>`<div class="event"><time>${time(t)}</time><i style="background:var(--${c})"></i><div><b>${n}</b><small>${len===60?'1 hr':len+' min'} · ${place}</small></div></div>`).join('')||'<p class="empty">No plans for this day.</p>'}</div></div>`
+}
+function compose(){return `<form class="compose">${icbtn('add','plus','Add a sample document or personal task')}<input id="ask" aria-label="Message kalNahi" maxlength="280" autocomplete="off" value="${safe(draft)}" placeholder="${page==='Today'?'What can I take care of?':'Message kalNahi…'}"><button class="primary" type="submit" aria-label="${draft?'Send message':'Voice mode'}">${draft?icon('send')+'<span>Send</span>':icon('wave')+'<span>Voice</span>'}</button></form>`}
+function service(){
+ const s=state.stage;
+ return `<div class="card pad service">
+ <div class="between"><div class="inline">${tone(s===2?'check':'drop',s===2?'green':'')}<div><h3>RO service</h3><small>Home · Water purifier</small></div></div>
+ <span class="tag ${s===2?'green':'amber'}">${icon(s===2?'check':'clock')}${['Fee review','New time','Confirmed'][s]}</span></div>
+ <p>${['The technician quoted <b>₹350</b> for a visit. Your service plan covers the visit fee.','The provider waived the fee. Your 11 AM demo is protected. Does <b>Saturday at noon</b> work?','<b>Saturday, 26 December · 12–1 PM</b><br>Visit fee confirmed at ₹0. No paid repairs authorized.'][s]}</p>
+ ${s<2?`<button class="file" data-act="file">${icon('file')}RO service plan.pdf ${icon('open')}</button>`:''}
+ <div class="actions">${s===0?control('waive','Request fee waiver','bluebtn')+control('ro','Review','secondary'):s===1?control('book','Confirm ₹0 visit','bluebtn')+control('ro','Review','secondary'):control('sat','View calendar','bluebtn')+control('ro','View receipt','secondary')}</div></div>`
+}
+function home(){
+ const active=items().filter(t=>t.group==='In progress'),done=items().filter(t=>t.group==='Done');
+ return `<section class="hero"><div class="eyebrow">${icon('sun')}Thursday, 24 December</div>
+ <h1>Good morning, <span>Sanjay.</span></h1>
+ <p>${state.stage<2?'1 decision waiting':done.length+' task'+(done.length>1?'s':'')+' complete'} &nbsp;·&nbsp; ${active.length} tasks in progress</p>
+ <button class="orb" data-act="voice" aria-label="Open voice mode">${orb('day')}</button>${compose()}</section>
+ <div class="grid"><section><div class="title"><h2>${state.stage<2?'Needs your input <span class="count hot">1</span>':'Recently confirmed'}</h2></div>
+ ${service()}
+ <div class="title second"><h2>In progress <span class="count">${active.length}</span></h2>${control('Tasks','View all','link')}</div>
+ <div class="card">${active.slice(0,3).map(row).join('')}</div></section>
+ <section><div class="title"><h2>${day===24?'Today’s schedule':names[day-21]+', '+day+' Dec'}</h2>${control('Calendar','Calendar','link','calendar')}</div>${schedule()}</section></div>`
+}
+function head(h,p,extra=''){return `<div class="pagehead between"><div><h1>${h}</h1><p>${p}</p></div>${extra}</div>`}
+function tasks(){
+ const group=['All','Needs you','In progress','Done'],visible=items().filter(t=>filter==='All'||t.group===filter);
+ return `<section class="narrow">${head('Tasks','Home and work, in one place.',control('new','New task','secondary','plus'))}<div class="tabs">${group.map((x,i)=>`<button class="chip" data-act="filter${i}" aria-pressed="${filter===x}">${x}</button>`).join('')}</div><div class="card">${visible.map(row).join('')||'<div class="empty">No tasks in this view.</div>'}</div></section>`
+}
+function calendar(){return `<section class="narrow">${head('December 2026','Preview week · Indian Standard Time',control('day24','Today','secondary'))}
+ <div class="title"><h2>${names[day-21]}, ${day} December</h2>${events(day).length?control('ics','Export day','link','download'):''}</div>
+ ${schedule()}<p class="note" style="margin-top:15px">These are sample events. Exporting creates an .ics file for the selected day. Importing it into your calendar is optional.</p></section>`}
+function chat(){
+ const txt=state.chat.map(m=>`<div class="bubble ${m.mine?'mine':''}">${safe(m.body)}${m.act?control(m.act,m.label,'link'):''}</div>`).join('');
+ return `<section class="narrow">${head('Chat','Try a sample action or save a personal task.',icbtn('voice','wave','Voice mode'))}
+ <div class="card chat"><div class="feed" role="log"><div class="bubblehead">${mark()} kalNahi AI</div><div class="bubble">I can check your RO service, show your day or coordinate a follow-up with Priya. Other messages become local tasks for you to review.</div>${txt}</div>
+ <div class="chatbottom"><div class="actions">${control('askro','RO service','chip','drop')}${control('agenda','My day','chip','calendar')}${control('two','Plan two tasks','chip','tasks')}</div>${compose()}</div></div></section>`
+}
+function paint(){
+ document.documentElement.classList.toggle('dark',state.dark);
+ $('#header').innerHTML=`<button data-act="Today" aria-label="kalNahi AI home">${brand()}</button><nav aria-label="Main">${Object.entries(navigation).map(([n,i])=>`<button class="tab" data-act="${n}" ${page===n?'aria-current="page"':''}>${icon(i)}${n}</button>`).join('')}</nav>
+ <div class="tools"><button data-act="profile" class="tag" style="background:var(--soft);color:var(--muted)">Preview</button>${icbtn('theme',state.dark?'sun':'moon',state.dark?'Light mode':'Dark mode')}<button class="avatar" data-act="profile" aria-label="Sanjay, preview settings">S</button></div>`;
+ $('#main').innerHTML=({Today:home,Tasks:tasks,Calendar:calendar,Chat:chat})[page]();
+ document.title=page+' · kalNahi AI preview';if(page==='Chat')$('.feed').scrollTop=$('.feed').scrollHeight;
+ save();
+}
+
+function closeSheet(){clearTimeout(voiceTimer);panel.close();panel.className='';panel.innerHTML=''}
+function modal(title,content){
+ clearTimeout(voiceTimer);
+ panel.className='';
+ panel.innerHTML=`<div class="bar"><h2 id="sheetTitle">${safe(title)}</h2>${icbtn('close','close','Close')}</div>${content}`;
+ if(!panel.open)panel.showModal();
+ panel.scrollTop=0;
+ panel.querySelector('input,button.primary,button.bluebtn')?.focus({preventScroll:true});
+}
+function go(target){
+ if(panel.open)closeSheet();page=target;paint();window.scrollTo(0,0)
+}
+const facts=lines=>`<div class="facts">${lines.map(([k,v])=>`<div class="between"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+const history=lines=>`<ul class="history">${lines.map(([k,v])=>`<li><b>${k}</b><small>${v}</small></li>`).join('')}</ul>`;
+function roSheet(){
+ const s=state.stage;
+ const log=[['Request prepared','Saturday, 10 AM–1 PM · No extra charges.'],['Provider quoted ₹350','The visit appears to be covered. Paid parts are excluded.']];
+ if(s>0)log.push(['Visit fee waived','The sample provider agreed to ₹0 and proposed 11 AM.'],['Conflict caught','Client demo from 11 AM to noon. The provider offered 12–1 PM instead.']);
+ if(s===2)log.push(['Appointment confirmed','Demo reference KN-026 · Added to the preview calendar.']);
+ modal(['Review the visit fee','A new time is available','Booking receipt'][s],`<div class="stack">
+ <div class="inline">${tone(s===2?'check':'drop',s===2?'green':'')}<div><h3>RO service</h3><small>Sample provider · Home</small></div></div>
+ ${facts([['Visit fee',s===0?'₹350 quoted':'₹0 confirmed'],['Saturday, 26 Dec',s===0?'Time pending':'12–1 PM IST'],['Paid repairs','Not authorized']])}
+ ${history(log)}
+ ${control('file','Read service plan','link','file')}
+ <p class="note">${['Requesting a waiver simulates a message asking the provider to verify coverage.','Confirming only books the free visit in this preview.','This is a sample receipt. No service provider has been contacted.'][s]}</p></div>
+ <div class="actions">${s===0?control('waive','Request fee waiver','bluebtn'):s===1?control('book','Confirm ₹0 visit','bluebtn'):control('sat','View calendar','bluebtn')}${control('close',s===2?'Close':'Later','secondary')}</div>`)
+}
+function documentSheet(){
+ modal('RO service plan.pdf',`<div class="stack"><span class="tag purple">Sample agreement · 1 page</span>
+ <h3>Annual maintenance plan</h3>${facts([['Appliance','Water purifier'],['Plan ID','DEMO-083'],['Valid through','31 January 2027']])}
+ <b>3.1 &nbsp; Service coverage</b><p><mark>The plan covers technician visits and labour at the registered address.</mark> Filters, consumables and replacement parts are billed separately with prior approval.</p>
+ <p class="note">Only the visit fee is under review. An agreement alone cannot confirm the final price.</p>
+ ${control('ro','Review service request','primary')}</div>`)
+}
+const samples={Hinglish:'Priya ko meeting ke liye follow-up bhejo, aur aaj 3 baje portfolio ke liye 30 minutes block karo.',English:'Follow up with Priya about our meeting and block 30 minutes for my portfolio at 3 PM today.'};
+function speak(run=false){
+ clearTimeout(voiceTimer);
+ panel.className='voice'+(run?' live':'');
+ panel.innerHTML=`<div class="bar">${brand()}${icbtn('close','close','Close voice mode')}</div>
+ <div class="voicebody"><div class="pearl">${orb('talk')}</div>
+ <div class="eyebrow">${icon('wave')}Voice preview · Microphone off</div>
+ <h1 id="sheetTitle">${run?'Reading your request…':'Try one request for two tasks'}</h1>
+ <p class="muted" id="transcript">“${samples[lang]}”</p>
+ ${run?`<div class="actions">${control('plan','Review now','primary')}</div>`:`<div class="actions">${control('sample','Try sample','primary','wave')}${control('lang',lang,'chip')}</div>${control('typing','Type instead','link','edit')}`}
+ </div>`;
+ if(!panel.open)panel.showModal();
+ if(run){
+  const words=samples[lang].split(' ');let n=0;
+  const show=()=>{if(n<words.length){$('#transcript').textContent='“'+words.slice(0,++n).join(' ')+(n===words.length?'”':'…');voiceTimer=setTimeout(show,115)}else voiceTimer=setTimeout(()=>plan(true),450)};
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)voiceTimer=setTimeout(()=>plan(true),900);else show();
+ }
+}
+function plan(viaVoice=false){
+ const first=state.follow?'Follow-up already sent':'Follow up with Priya';
+ const second=state.focus?'Focus block already added':'Block 30 minutes';
+ const n=Number(!state.follow)+Number(!state.focus);
+ modal(n?'Review your plan':'Both actions recorded',`<div class="stack">
+ <p class="note">${viaVoice?'Sample voice transcript':'Sample request'}</p><p>“${samples[lang]}”</p>
+ <div class="inline">${tone(state.follow?'check':'sendmail','purple')}<div><h3>${first}</h3><small>priya@example.com · Demo recipient</small></div></div>
+ <div class="facts">Hi Priya, just checking in about our meeting. Could you confirm a time that works for you?</div>
+ <div class="inline">${tone(state.focus?'check':'calendar','rose')}<div><h3>${second}</h3><small>Portfolio work · Today, 3:00–3:30 PM IST</small></div></div>
+ <p class="note">${n?'Approval updates this preview only. No email leaves your device.':'The preview calendar has one focus block. The meeting stays pending until Priya replies.'}</p>
+ </div><div class="actions">${n?control('run','Approve '+n+' action'+(n>1?'s':''),'bluebtn','check'):control('todayCal','View calendar','primary')}${control('close',n?'Cancel':'Close','secondary')}</div>`)
+}
+function runPlan(){
+ if(!state.focus&&!available(24,900,30)){modal('Schedule conflict','Choose a different time before proceeding.');return}
+ if(!state.focus||!state.follow)state.chat.push({body:'Demo follow-up sent to Priya. Her reply is pending. Portfolio time added for 3:00–3:30 PM.',act:'todayCal',label:'View calendar'});
+ state.follow=true;state.focus=true;paint();plan();
+}
+function taskSheet(id){
+ const t=items().find(x=>x.id===id);if(!t)return;
+ if(id==='ro')return roSheet();
+ const i=Number(id.slice(3)),custom=id.startsWith('own');
+ const desc={priya:state.follow?'The sample follow-up was sent. The meeting stays unconfirmed until Priya responds.':'Priya has a pending meeting request. Send one simulated follow-up to ask her for a time.',wifi:'The sample broadband support desk acknowledged ticket #4821. The issue is still open. No follow-up will run outside this preview.',focus:'A 30-minute portfolio session is on your preview calendar. You can export the day as an .ics file.'};
+ modal('Task details',`<div class="stack"><h3 style="overflow-wrap:anywhere">${safe(t.title)}</h3>${facts([['Status',t.group],['Details',safe(t.sub)]])}
+ <p class="note">${custom?'Personal tasks stay in this browser. No automation runs for this task.':desc[id]}</p>
+ ${custom?control('toggle'+i,state.done.includes(i)?'Reopen task':'Mark complete','primary','check'):id==='priya'&&!state.follow?control('sendFollow','Preview follow-up','primary','sendmail'):id==='focus'?control('todayCal','View calendar','primary','calendar'):control('close','Close')}</div>`)
+}
+function addTask(text=''){
+ modal('New personal task',`<form id="taskform" class="stack"><label for="title">What needs doing?</label><div class="compose"><input style="padding:7px" id="title" name="title" placeholder="e.g. Collect the laundry" required maxlength="280" autocomplete="off" value="${safe(text)}"></div>
+ <p class="note">Saved in this browser only. Use a sample to try the assistant workflows. Avoid private information in the preview.</p><button class="primary" type="submit">Save task</button></form>`)
+}
+function send(text){
+ const value=text.trim();if(!value)return;
+ const m={body:'I can keep this as a personal task on this device.',act:'keep',label:'Review and save'};
+ if(/\b(ro|water purifier|waiver|filter|technician|amc)\b/i.test(value)){
+  m.body=items()[0].sub+'.';m.act='ro';m.label='Review service';
+ }else if(/portfolio|two tasks|both actions/i.test(value)){
+  m.body='I have a two-action sample for a meeting follow-up and a 3 PM focus block.';m.act='plan';m.label='Review sample plan';
+ }else if(/priya|meeting follow/i.test(value)){
+  m.body=items()[1].sub+'.';m.act='priya';m.label='Meeting details';
+ }else if(/schedule|calendar|my day|today|aaj/i.test(value)){
+  m.body='Thursday, 24 December\n'+events(24).map(([t,l,n])=>time(t)+'   '+n).join('\n');m.act='todayCal';m.label='View calendar';
+ }else if(/tasks|pending|progress/i.test(value)){
+  m.body=items().filter(t=>t.group!=='Done').map(t=>t.title+' · '+t.sub).join('\n');m.act='Tasks';m.label='All tasks';
+ }
+ if(m.act==='keep')m.act='keep'+state.chat.length;
+ state.chat.push({body:value,mine:true},m);draft='';go('Chat');
+}
+function exportDay(){
+ const stamp=m=>`202612${day}T${String(Math.floor(m/60)).padStart(2,'0')}${String(m%60).padStart(2,'0')}00Z`;
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//kalNahi AI//Design preview//EN'];
+ for(const [t,len,name] of events(day))lines.push('BEGIN:VEVENT',`UID:preview-${day}-${t}@kalnahi.example`,`DTSTAMP:${new Date().toISOString().replace(/[-:]/g,'').split('.')[0]}Z`,`DTSTART:${stamp(t-330)}`,`DTEND:${stamp(t+len-330)}`,`SUMMARY:[Preview] ${name}`,'END:VEVENT');
+ lines.push('END:VCALENDAR','');
+ const href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/calendar;charset=utf-8'}));
+ const a=document.createElement('a');a.href=href;a.download=`kalNahi-preview-2026-12-${day}.ics`;a.click();setTimeout(()=>URL.revokeObjectURL(href),2000);
+}
+function act(a){
+ if(a in navigation){if(a==='Today')day=24;if(a==='Tasks')filter='All';go(a);return}
+ if(a.startsWith('day')){day=Number(a.slice(3));paint();return}
+ if(a.startsWith('filter')){filter=['All','Needs you','In progress','Done'][Number(a.slice(6))];paint();return}
+ if(a.startsWith('keep'))return addTask(state.chat[Number(a.slice(4))].body);
+ if(a.startsWith('toggle')){
+  const i=Number(a.slice(6));state.done=state.done.includes(i)?state.done.filter(v=>v!==i):[...state.done,i];closeSheet();paint();return
+ }
+ switch(a){
+ case 'theme':state.dark=!state.dark;paint();break;
+ case 'profile':modal('Sanjay’s preview',`<div class="stack">${facts([['Workspace','kalNahi AI'],['Demo date','24 Dec 2026'],['Time zone','India · IST'],['Voice sample',lang]])}<p>Explore the fee review on Today, then try the two-task voice sample. Choose Saturday in Calendar to see the protected meeting.</p><p class="note">This interactive design uses sample data and scripted replies. It does not access your microphone, inbox, contacts or cloud calendar. Local changes stay in this browser when storage is available.</p>${control('reset','Reset preview','secondary')}</div>`);break;
+ case 'close':closeSheet();break;
+ case 'add':modal('Add to your day',`<div class="stack">${row({id:'file',symbol:'file',title:'Use a sample document',sub:'RO service plan · Read the coverage clause'})}${row({id:'new',symbol:'tasks',color:'purple',title:'Create a personal task',sub:'Save it on this device'})}</div>`);break;
+ case 'new':addTask();break;
+ case 'file':documentSheet();break;
+ case 'waive':
+  if(state.stage===0){state.stage=1;state.chat.push({body:'The sample provider waived ₹350. I avoided the 11 AM client demo and found a noon slot on Saturday.',act:'ro',label:'Review service'});paint()}
+  roSheet();break;
+ case 'book':
+  if(state.stage===1&&available(26,720,60)){
+   state.stage=2;state.chat.push({body:'RO visit confirmed in the preview. Saturday, 26 December at noon. ₹0 visit fee.',act:'ro',label:'View receipt'});paint();
+  }
+  roSheet();break;
+ case 'sat':day=26;go('Calendar');break;
+ case 'todayCal':day=24;go('Calendar');break;
+ case 'voice':speak();break;
+ case 'lang':lang=lang==='Hinglish'?'English':'Hinglish';speak();break;
+ case 'sample':speak(true);break;
+ case 'typing':go('Chat');$('#ask').focus();break;
+ case 'two':send('Plan two tasks');break;
+ case 'plan':plan(panel.classList.contains('voice'));break;
+ case 'run':runPlan();break;
+ case 'sendFollow':modal('Review follow-up',`<div class="stack"><p>To Priya · priya@example.com</p><div class="facts">Hi Priya, just checking in about our meeting. Could you confirm a time that works for you?</div><p class="note">This action only changes your preview.</p>${control('follow','Simulate sending','primary','sendmail')}</div>`);break;
+ case 'follow':if(!state.follow){state.follow=true;state.chat.push({body:'Follow-up sent in the preview. Waiting for Priya to confirm.',act:'priya',label:'View details'})}paint();taskSheet('priya');break;
+ case 'agenda':send('Show my day');break;
+ case 'askro':send('Check my RO service');break;
+ case 'ics':exportDay();break;
+ case 'reset':modal('Reset preview?',`<p>This will clear personal tasks, preview conversations and sample approvals saved on this device.</p><div class="actions">${control('close','Cancel','secondary')}${control('clear','Reset preview','primary')}</div>`);break;
+ case 'clear':state={...seed(),dark:state.dark};draft='';day=24;lang='Hinglish';filter='All';go('Today');break;
+ default:taskSheet(a)
+ }
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');
+ if(b)act(b.dataset.act);
+});
+document.addEventListener('input',e=>{
+ if(e.target.id!=='ask')return;
+ draft=e.target.value;
+ const b=e.target.form.querySelector('button.primary');
+ b.innerHTML=draft.trim()?icon('send')+'<span>Send</span>':icon('wave')+'<span>Voice</span>';b.setAttribute('aria-label',draft.trim()?'Send message':'Voice mode');
+});
+document.addEventListener('submit',e=>{
+ e.preventDefault();
+ if(e.target.id==='taskform'){
+  const t=$('#title').value.trim();if(!t)return;
+  state.tasks.push(t);draft='';filter='All';go('Tasks');taskSheet('own'+(state.tasks.length-1));return;
+ }
+ if(draft.trim())send(draft);else speak();
+});
+panel.addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
+panel.addEventListener('click',e=>{
+ if(e.target!==panel)return;
+ const r=panel.getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSheet();
+});
+paint();
+
+</script>
+</body>
+</html>

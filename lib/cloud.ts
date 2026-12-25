@@ -1,0 +1,155 @@
+import { z } from 'zod';
+import { DisplayError } from './sarvam.ts';
+import { dayIST, kinds } from './core.ts';
+
+export function isCloud() {
+  const { KN_ORIGIN, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY } = process.env;
+  if (!KN_ORIGIN && !SUPABASE_URL && !SUPABASE_ANON_KEY && !SUPABASE_SERVICE_ROLE_KEY) return false;
+  if (
+    !KN_ORIGIN ||
+    !SUPABASE_URL ||
+    !SUPABASE_ANON_KEY ||
+    !SUPABASE_SERVICE_ROLE_KEY ||
+    !KN_ORIGIN.startsWith('https://') ||
+    new URL(KN_ORIGIN).origin !== KN_ORIGIN ||
+    !SUPABASE_URL.startsWith('https://') ||
+    new URL(SUPABASE_URL).origin !== SUPABASE_URL
+  )
+    throw new DisplayError('Cloud configuration is incomplete. Check the server settings.', 503);
+  return true;
+}
+
+const loginInput = z.object({ email: z.email().max(254), password: z.string().min(1).max(512) }).strict();
+export async function signIn(body: unknown) {
+  const input = loginInput.parse(body);
+  const res = await fetch(process.env.SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+    headers: {
+      apikey: process.env.SUPABASE_ANON_KEY!,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new DisplayError('Could not sign in. Check your pilot account and try again.', 401);
+  const result = z
+    .object({
+      user: z.object({
+        id: z.uuid(),
+        email: z.email(),
+        email_confirmed_at: z.string().min(1),
+      }),
+      expires_in: z.number().positive(),
+    })
+    .parse(await res.json());
+  return {
+    id: result.user.id,
+    email: result.user.email,
+    expires: Date.now() + 1000 * Math.min(3600, result.expires_in),
+  };
+}
+
+export async function database<T>(
+  table: 'kn_workspaces' | 'kn_reminders' | 'kn_actions',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  query: Record<string, string>,
+  body?: object,
+): Promise<T[]> {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  const res = await fetch(process.env.SUPABASE_URL + '/rest/v1/' + table + '?' + new URLSearchParams(query), {
+    method,
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+    headers: {
+      apikey: key,
+      ...(key.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer ' + key }),
+      Prefer: 'return=representation',
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 409)
+    throw new DisplayError('A saved record already exists. Refresh before continuing.', 409);
+  if (!res.ok) throw new DisplayError('Could not access cloud data. Check the project configuration.', 503);
+  return res.json();
+}
+
+const dueDate = z.union([z.literal(''), z.iso.date().refine((d) => d >= '2000-01-01')]);
+const item = z
+  .object({
+    id: z.uuid(),
+    title: z.string().max(180),
+    kind: z.enum(kinds),
+    status: z.enum(['draft', 'open', 'waiting', 'sent', 'done', 'uncertain', 'booked']),
+    due: dueDate.optional(),
+  })
+  .passthrough();
+export const snapshot = z
+  .object({
+    items: z.array(item).max(2000),
+    cfg: z.object({
+      name: z.string().max(60),
+      language: z.enum(['Hindi', 'English', 'Hinglish']),
+      dark: z.boolean(),
+      reminderStyle: z.enum(['Mom', 'Girlfriend', 'Friend', 'Father']).optional(),
+    }),
+    chat: z.array(z.object({ role: z.enum(['assistant', 'user']), text: z.string() }).passthrough()).max(200),
+    draft: z
+      .object({ actions: z.array(z.object({}).passthrough()).max(6) })
+      .passthrough()
+      .optional(),
+    doc: z
+      .object({ fields: z.array(z.object({}).passthrough()) })
+      .passthrough()
+      .optional(),
+  })
+  .strict();
+
+type Row = { version: number; payload: z.infer<typeof snapshot> };
+export async function workspace(user: string, data: unknown) {
+  const filter = { user_id: 'eq.' + user };
+  const req = z
+    .discriminatedUnion('op', [
+      z.object({ op: z.literal('read') }),
+      z.object({
+        op: z.literal('save'),
+        version: z.number().int().nonnegative(),
+        payload: snapshot,
+      }),
+    ])
+    .parse(data);
+  if (req.op === 'read') {
+    const [row] = await database<Row>('kn_workspaces', 'GET', {
+      ...filter,
+      select: 'version,payload',
+    });
+    const reminders = await database<{ item_id: string; due: string }>('kn_reminders', 'GET', {
+      ...filter,
+      select: 'item_id,due',
+      due: 'lte.' + dayIST(),
+    });
+    return {
+      version: row?.version || 0,
+      payload: row ? snapshot.parse(row.payload) : null,
+      reminders,
+    };
+  }
+  if (Buffer.byteLength(JSON.stringify(req.payload)) > 2000000)
+    throw new DisplayError('This workspace exceeds 2 MB.', 413);
+  const version = req.version + 1;
+  const patch = { payload: req.payload, version };
+  const rows = req.version
+    ? await database<Row>(
+        'kn_workspaces',
+        'PATCH',
+        { ...filter, version: 'eq.' + req.version, select: 'version' },
+        patch,
+      )
+    : await database<Row>('kn_workspaces', 'POST', { select: 'version' }, { ...patch, user_id: user });
+  if (rows[0]?.version !== version)
+    throw new DisplayError('Changed on another device. Reload to review the saved version.', 409);
+  return { version };
+}
