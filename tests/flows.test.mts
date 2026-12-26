@@ -485,3 +485,11 @@ test('Instagram reels: only real links and typed handles are kept, contacts fill
   assert.equal(p.actions[0].recipient, 'rahul.sharma');
   assert.equal(p.actions[0].details, link + '\nYe dekh');
 });
+
+test('a request that states its own time is recognised', async () => {
+  const { statesTime } = await import('../lib/sarvam.ts');
+  for (const text of ['Remind me to stretch today at 9:44 pm', 'call mummy at 6PM', 'kal subah 9 baje doctor', 'शाम 5 बजे दवा'])
+    assert.equal(statesTime(text), true, text);
+  for (const text of ['make it shorter', 'remind me to call mummy', 'send 10 invoices'])
+    assert.equal(statesTime(text), false, text);
+});

@@ -21,7 +21,6 @@ import {
   Check,
   Settings2,
   Mail,
-  PhoneMissed,
   Sparkles,
   Menu,
   Mic,
@@ -59,8 +58,9 @@ import {
   reelParts,
   type Contact,
 } from '../lib/core';
-import { patterns, patternFacts, localSummary, recoveryDates, hourLabel } from '../lib/patterns';
-import Calls, { isCallReviewRequest, useCallReview } from './Calls';
+import { patterns, patternFacts, localSummary, recoveryDates, sampleItems, hourLabel } from '../lib/patterns';
+// The missed-calls review is switched off for now. Its panel stays so it can be linked again.
+import Calls, { useCallReview } from './Calls';
 import Talk, { type TalkResult } from './Talk';
 import * as bell from '../lib/ring';
 import { chime } from './talkAudio';
@@ -210,6 +210,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     [now, tick] = useState(Date.now());
   const [listening, playback] = useState(false);
   const [style, describe] = useState<{ stamp: string; text: string }>();
+  const [patternDemo, showPatternDemo] = useState(false);
   const [person, fill] = useState({ name: '', phone: '', email: '', instagram: '' });
   const snoozed = useRef(new Set<string>());
   const [, redraw] = useState(0);
@@ -256,7 +257,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   // Message drafts whose send time has arrived.
   const sendNow = items.filter((i) => sendDue(i, now) && !snoozed.current.has(i.id));
   const slot = items.filter((a) => scheduled(a) && a.date === day);
-  const due = followUps(items, today);
+  const due = followUps(items, today, now);
   const first = needs[0] || active[0];
   const decision = needs.length + Number(Boolean(draft));
   const greeting = Number(
@@ -360,7 +361,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       navigate('Chat');
       type(repair);
     }
-    if (params.get('view') === 'calls') open('calls');
     const google = params.get('google');
     if (google) {
       history.replaceState({}, '', location.pathname);
@@ -425,7 +425,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   }
   useEffect(() => {
     if (!ready || provider.length || !cfg.reminderStyle) return;
-    const fresh = followUps(items, today).map((i) => today + '/' + i.id).filter((k) => !announced.current.has(k));
+    const fresh = followUps(items, today, now).map((i) => today + '/' + i.id).filter((k) => !announced.current.has(k));
     if (!fresh.length) return;
     fresh.forEach((k) => announced.current.add(k));
     void playReminder(cfg.reminderStyle);
@@ -465,7 +465,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   }, [ready, provider, items, panel, selected, counter]);
   useEffect(() => {
     if (!ready || !reminders || provider.length) return;
-    const fresh = followUps(items, today)
+    const fresh = followUps(items, today, now)
       .map((i) => today + '/' + i.id)
       .filter((k) => !alerted.current.has(k));
     if (!fresh.length) return;
@@ -630,11 +630,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   async function plan(value: string) {
     const text = value.trim();
     if (!text) return;
-    if (isCallReviewRequest(text)) {
-      type('');
-      view('calls');
-      return;
-    }
     if (draft) {
       view('review');
       tell('Finish or discard the current plan before starting another.');
@@ -709,6 +704,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         };
         // A dated task is a reminder: flag it on that day and include it in browser alerts.
         if (a.kind === 'task' && a.date) item.due = a.date;
+        // A task with a time gets the kalNahi call by default. The switch on the task turns it off.
+        if (a.kind === 'task' && a.date && a.time) item.ring = true;
         // A message with a send time is flagged on that day and announced at that time.
         if (message && a.date && a.time) item.due = a.date;
         if (a.kind === 'service') {
@@ -734,7 +731,17 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         chat: activity(old.chat, result),
       }));
       go('Tasks');
-      tell('Added to this workspace. External actions require a separate confirmation.');
+      // Say what happens next in plain words. Only things that leave the app need the second sentence.
+      const calls = added.filter(bell.canRing);
+      tell(
+        added.every((v) => v.kind === 'task')
+          ? calls.length === 1 && added.length === 1
+            ? 'Saved. kalNahi will remind you at ' + clock(calls[0].time) + ' and call if you do not respond.'
+            : calls.length
+              ? 'Saved. kalNahi will remind you at each task’s time and call if you do not respond.'
+              : 'Saved to your tasks.'
+          : 'Added to this workspace. External actions require a separate confirmation.',
+      );
       const service = added.find((v) => v.kind === 'service');
       if (service) details(service);
       else if (added.length === 1 && added[0].status === 'draft') details(added[0]);
@@ -1064,10 +1071,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           <button className="chip" onClick={() => view('contacts')}>
             <Users className="i" />
             Contacts
-          </button>
-          <button className="chip" onClick={() => view('calls')}>
-            <PhoneMissed className="i" />
-            Missed calls
           </button>
           <button className="chip" onClick={() => suggested(cfg.language === 'English' ? example : hinglish)}>
             <Sparkles className="i" />
@@ -1431,10 +1434,14 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     );
   }
   function patternsView() {
-    const p = patterns(items, now);
+    const own = patterns(items, now);
+    // Until three tasks are finished there is little to show. An example is always one click away.
+    const forming = own.timed < 3;
+    const demo = patternDemo;
+    const p = demo ? patterns(sampleItems(now), now) : own;
     const facts = patternFacts(p);
     const stamp = JSON.stringify(facts);
-    const summary = style?.stamp === stamp ? style.text : '';
+    const summary = demo ? localSummary(p) : style?.stamp === stamp ? style.text : '';
     const recover = () => {
       const dates = recoveryDates(p, now);
       set((old) => ({
@@ -1459,7 +1466,32 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       });
     return (
       <section className="narrow patterns">
-        {top('Your pattern', 'How you actually get things done, worked out from your own tasks.')}
+        <div className="between">
+          {top('Your pattern', 'How you actually get things done, worked out from your own tasks.')}
+          {!forming && !demo && (
+            <button className="secondary" onClick={() => showPatternDemo(true)}>
+              See an example
+            </button>
+          )}
+        </div>
+        {(forming || demo) && (
+          <div className="card pad forming">
+            <div>
+              <h3>{demo ? 'This is an example' : 'Your pattern is still forming'}</h3>
+              <small>
+                {demo
+                  ? 'These numbers are made up to show what kalNahi learns. Nothing here is saved to your tasks.'
+                  : 'Finish ' +
+                    (3 - own.timed) +
+                    (own.timed === 2 ? ' more task' : ' more tasks') +
+                    ' and kalNahi will show your best time, your streak and what you keep postponing.'}
+              </small>
+            </div>
+            <button className="secondary" onClick={() => showPatternDemo(!demo)}>
+              {demo ? 'Back to my pattern' : 'See an example'}
+            </button>
+          </div>
+        )}
         {p.missed.length > 0 && (
           <div className="card pad recovery">
             <div className="inline">
@@ -1474,16 +1506,18 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
                 </small>
               </div>
             </div>
-            <Rows items={p.focus} open={details} />
+            <Rows items={p.focus} open={demo ? () => {} : details} />
             {p.later.length > 0 && (
               <small>
                 The other {p.later.length} will be spread over the next days, two per day, so today stays
                 manageable.
               </small>
             )}
-            <button className="bluebtn" onClick={recover}>
-              Use this recovery plan
-            </button>
+            {!demo && (
+              <button className="bluebtn" onClick={recover}>
+                Use this recovery plan
+              </button>
+            )}
           </div>
         )}
         <div className="stats">
@@ -1553,10 +1587,12 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
                 : 'Get a short read of how you work. Connect Sarvam in Settings for an AI-written version.'}
             </p>
           )}
-          <button className="primary" disabled={!!busy || p.total < 3} onClick={ask}>
-            <Sparkles />
-            {summary ? 'Refresh summary' : 'Describe my working style'}
-          </button>
+          {!demo && (
+            <button className="primary" disabled={!!busy || p.total < 3} onClick={ask}>
+              <Sparkles />
+              {summary ? 'Refresh summary' : 'Describe my working style'}
+            </button>
+          )}
           {p.total < 3 && <small>Available once you have at least 3 tasks.</small>}
         </div>
         {p.byKind.length > 0 && (
@@ -2321,6 +2357,14 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               </div>
             );
           })}
+        {page === 'Today' && draft && !panel && (
+          <div className="info status" role="status">
+            A plan is waiting for your review.{' '}
+            <button className="link" onClick={() => view('review')}>
+              Review plan
+            </button>
+          </div>
+        )}
         {page === 'Today' && due.length > 0 && (
           <div className="info status" role="status">
             {due.length === 1 ? 'One follow-up is due.' : due.length + ' follow-ups are due.'}{' '}

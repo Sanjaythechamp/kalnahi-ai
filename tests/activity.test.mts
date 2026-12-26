@@ -76,6 +76,10 @@ test('polling and review reminders respect expiry and task state', () => {
   assert.equal(followUps([item], '2026-12-23').length, 0);
   assert.equal(followUps([item], '2026-12-24').length, 1);
   assert.equal(followUps([item, { ...item, status: 'done' }], '2026-12-25').length, 1);
+  const timed: Item = { ...empty('task'), id: 't', status: 'open', title: 'Drink water', date: '2026-12-26', time: '21:39', due: '2026-12-26' };
+  assert.equal(followUps([timed], '2026-12-26', Date.parse('2026-12-26T21:38:00+05:30')).length, 0);
+  assert.equal(followUps([timed], '2026-12-26', Date.parse('2026-12-26T21:39:00+05:30')).length, 1);
+  assert.equal(followUps([timed], '2026-12-27', Date.parse('2026-12-27T08:00:00+05:30')).length, 1);
 });
 
 test('patterns: best window, postponement, recovery plan and numbers-only facts', async () => {
@@ -124,4 +128,18 @@ test('patterns: best window, postponement, recovery plan and numbers-only facts'
   assert.equal(empty0.rate, 0);
   assert.deepEqual(empty0.insights, []);
   assert.match(localSummary(empty0), /few more tasks/);
+});
+
+test('the example pattern fills every part of the Patterns page at any time of day', async () => {
+  const { patterns, sampleItems, localSummary } = await import('../lib/patterns.ts');
+  for (const now of [Date.parse('2026-12-26T00:10:00+05:30'), Date.parse('2026-12-26T23:50:00+05:30')]) {
+    const p = patterns(sampleItems(now), now);
+    assert.deepEqual(p.window, { from: 10, count: 6 });
+    assert.equal(p.streak, 4);
+    assert.equal(p.repeat, 1);
+    assert.equal(p.focus.length, 2);
+    assert.equal(p.later.length, 1);
+    assert.ok(p.insights.length >= 4);
+    assert.match(localSummary(p), /10 AM to 12 PM/);
+  }
 });

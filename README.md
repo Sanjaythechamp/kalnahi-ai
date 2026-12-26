@@ -63,11 +63,9 @@ On **Today**, choose **Draft email**, enter the recipient and message, and revie
 
 The app requests identity, [Gmail send](https://developers.google.com/workspace/gmail/api/auth/scopes), [calendar free/busy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) and [owned calendar event access](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert). It also requests Gmail read access, used only when you press **Check for reply** on an email sent from kalNahi. The server looks up that one thread from its own send receipt and shows the latest reply on the task. It does not scan the inbox or copy all Google events. When connected, availability is checked before accepting a visit and again before creating an event on Google Calendar. Local blocks and .ics exports work independently. If a write is uncertain, check the account manually before making another request.
 
-## WhatsApp and missed calls
+## WhatsApp
 
 On **Today**, select **Draft WhatsApp**. Enter the full phone number with its country code and the message, then approve the draft. **Open in WhatsApp** opens that conversation with the text filled in. Press **Send** inside WhatsApp. Back in kalNahi, you can mark the message as sent yourself. You can also start from Chat with a request such as “WhatsApp +1 202-555-0142 saying I'll call at six.” Use a number you control for a real test.
-
-Select **Check missed calls** or ask “Any missed calls?” in Chat. Choose a supported call-history export from your phone to review outstanding callbacks. The list reflects the selected file. A newer export is needed to see later calls. Review stays in the open workspace session. Use the call link to open your dialer and decide when to call.
 
 ## kalNahi calls
 

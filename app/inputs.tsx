@@ -156,18 +156,21 @@ export function ReelFields({
   );
 }
 // Optional time to be reminded to send a message. Both empty means no reminder.
+// The reminder time of a message draft, or of a task when `task` is set.
 export function SendTime({
   item,
   change,
+  task = false,
 }: {
   item: Pick<Action, "date" | "time">;
   change: (v: Partial<Pick<Action, "date" | "time">>) => void;
+  task?: boolean;
 }) {
   return (
     <div className="stack sendtime">
       <div className="formgrid two">
         <Field
-          label="Remind me to send on"
+          label={task ? "Remind me on" : "Remind me to send on"}
           type="date"
           value={item.date}
           update={(date) => change({ date })}
@@ -180,9 +183,13 @@ export function SendTime({
         />
       </div>
       <small className="hint">
-        {item.date && item.time
-          ? "kalNahi will remind you at this time with a Send button. You press Send yourself."
-          : "Optional. Leave empty to send whenever you like."}
+        {task
+          ? item.date && item.time
+            ? "kalNahi reminds you at this time and calls you in this tab if you do not respond. You can turn the call off in the task."
+            : "Optional. Add a date and a time to get a reminder and a call."
+          : item.date && item.time
+            ? "kalNahi will remind you at this time with a Send button. You press Send yourself."
+            : "Optional. Leave empty to send whenever you like."}
       </small>
     </div>
   );
@@ -345,7 +352,11 @@ export function Editor({
         ? "Draft to " + item.recipient
         : item.kind === "service"
           ? (preferredWindow(item.details)?.label ?? "Request to a provider")
-          : "Saved to your tasks";
+          : item.date && item.time
+            ? pretty(item.date) + " · " + clock(item.time) + " · kalNahi will call"
+            : item.date
+              ? "Reminder on " + pretty(item.date)
+              : "Saved to your tasks";
   // Start open only when something is missing. Stay open while the person is typing.
   const [open, setOpen] = useState(!!missing);
   return (
@@ -426,6 +437,7 @@ export function Editor({
             <ReelFields details={item.details} update={(details) => patch({ details })} />
           )}
           {isMessage(item.kind) && <SendTime item={item} change={patch} />}
+          {item.kind === "task" && <SendTime task item={item} change={patch} />}
           {item.kind !== "instagram" && (item.details || item.kind !== "event") && (
             <Field
               type="textarea"

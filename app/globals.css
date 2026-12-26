@@ -2299,3 +2299,26 @@ dialog.talk::backdrop {
   background: var(--orangebg);
   color: var(--orange);
 }
+.patterns .forming {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  border-style: dashed;
+}
+.patterns .forming > div {
+  flex: 1 1 260px;
+  display: grid;
+  gap: 4px;
+}
+.patterns .forming small {
+  color: var(--muted);
+  line-height: 1.5;
+}
+/* "10 AM – 12 PM" must fit a narrow stat card. */
+.patterns .stat strong {
+  font-size: clamp(19px, 2.1vw, 26px);
+  white-space: nowrap;
+}

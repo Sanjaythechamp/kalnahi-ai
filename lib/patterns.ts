@@ -1,4 +1,4 @@
-import { addDays, dayIST, kinds, labels, type Item } from './core.ts';
+import { addDays, dayIST, empty, kinds, labels, type Item } from './core.ts';
 
 // Everything here is computed on the device from the person's own tasks.
 // made, finished and moved are recorded by the app from the day this feature shipped,
@@ -80,13 +80,13 @@ export function patterns(items: Item[], now = Date.now()): Pattern {
         window.count +
         ' of ' +
         timed.length +
-        ' completed tasks).',
+        ' tracked tasks).',
     );
   if (timed.length >= 3 && sameDay)
     insights.push(
       sameDay === timed.length
         ? 'You finished every tracked task on the day you created it.'
-        : sameDay + ' of ' + timed.length + ' completed tasks were finished the same day you created them.',
+        : sameDay + ' of ' + timed.length + ' tracked tasks were finished the same day you created them.',
     );
   if (repeat)
     insights.push(
@@ -176,4 +176,32 @@ export function recoveryDates(p: Pattern, now = Date.now()) {
   p.focus.forEach((i) => (dates[i.id] = today));
   p.later.forEach((i, n) => (dates[i.id] = addDays(today, 1 + Math.floor(n / 2))));
   return dates;
+}
+
+// Made-up tasks for the example on the Patterns page. They are shown, never saved.
+export function sampleItems(now = Date.now()): Item[] {
+  const today = dayIST(now);
+  const at = (ago: number, time: string) => Date.parse(addDays(today, -ago) + 'T' + time + ':00+05:30');
+  const item = (n: number, title: string, rest: Partial<Item>): Item => ({
+    ...empty(),
+    id: 'sample' + n,
+    status: 'open',
+    title,
+    ...rest,
+  });
+  const done = (n: number, title: string, made: number, finished: number, rest: Partial<Item> = {}) =>
+    item(n, title, { status: 'done', made, finished, ...rest });
+  return [
+    done(1, 'Pay electricity bill', at(1, '09:40'), at(1, '10:30')),
+    done(2, 'Send invoice to client', at(1, '10:05'), at(1, '11:10')),
+    done(3, 'Book train tickets', at(2, '09:15'), at(2, '10:45')),
+    done(4, 'Call the bank about the card', at(3, '18:00'), at(2, '16:20')),
+    done(5, 'Renew gym membership', at(3, '08:50'), at(3, '11:05')),
+    done(6, 'Reply to landlord', at(4, '20:30'), at(3, '10:15'), { kind: 'email' }),
+    done(7, 'Submit expense report', at(4, '09:30'), at(4, '10:50')),
+    item(8, 'File income tax papers', { made: at(6, '12:00'), due: addDays(today, -3), moved: 3 }),
+    item(9, 'Clean the balcony', { made: at(4, '19:00'), due: addDays(today, -2), moved: 1 }),
+    item(10, 'Email college for transcript', { kind: 'email', status: 'draft', made: at(2, '13:00'), due: addDays(today, -1) }),
+    item(11, 'Plan the weekend trip', { made: at(1, '21:00'), due: addDays(today, 2) }),
+  ];
 }

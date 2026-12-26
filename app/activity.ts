@@ -1,4 +1,4 @@
-import { clock, type Item, type Message, type RequestInfo } from '../lib/core.ts';
+import { clock, start, type Item, type Message, type RequestInfo } from '../lib/core.ts';
 
 export type ActivityItem = Item & { googleUncertain?: boolean };
 export type Chat = Message & { engine?: string };
@@ -19,8 +19,15 @@ export function waitingForOffer(i: Item, now: number) {
   return i.status === 'waiting' && i.ownerKey && i.service && i.service.expires > now;
 }
 
-export function followUps(items: Item[], today: string) {
-  return items.filter((i) => ['open', 'sent', 'waiting'].includes(i.status) && i.due && i.due <= today);
+// With `now`, a task timed for later today is not due yet: its own reminder fires at that time.
+export function followUps(items: Item[], today: string, now?: number) {
+  return items.filter(
+    (i) =>
+      ['open', 'sent', 'waiting'].includes(i.status) &&
+      i.due &&
+      i.due <= today &&
+      !(now !== undefined && i.kind === 'task' && i.date && i.time && start(i) > now),
+  );
 }
 
 export function applyOffer<W extends History>(old: W, id: string, next: RequestInfo): W {
