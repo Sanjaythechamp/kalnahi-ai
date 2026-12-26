@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { localPlan, planSchema, empty, type Offer, type Connection } from '../../../lib/core';
+import { localPlan, planSchema, empty, kinds, type Offer, type Connection } from '../../../lib/core';
 import {
   reason,
   sarvam,
@@ -10,11 +10,13 @@ import {
   pollExtract,
   synthesize,
   transcribe,
+  workingStyle,
 } from '../../../lib/sarvam';
-import { approvedWrite } from '../../../lib/ledger';
+import { approvedWrite, sentReceipt } from '../../../lib/ledger';
 import { isCloud, signIn, workspace } from '../../../lib/cloud';
 import { checkedLocalProvider, cloudProvider, requestSchema } from '../../../lib/provider';
 import * as google from '../../../lib/google';
+import { talkInput, talkTurn } from '../../../lib/talkAgent';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,6 +84,22 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
   }
   if (cloud && !s.user) limit(anonymousCalls, 240);
   else limit(s.calls, 60);
+  if (action === 'talk') {
+    // One turn of a kalNahi call: the spoken clip is optional because the AI speaks first.
+    if (!key) throw new DisplayError('Connect Sarvam to talk with kalNahi.', 503);
+    const form = await req.formData(),
+      f = form.get('file');
+    if (f !== null && (!(f instanceof File) || !f.size || f.size > 5 * 1024 * 1024))
+      throw new DisplayError('The recording could not be used.');
+    let data: unknown;
+    try {
+      data = JSON.parse(String(form.get('data') || 'null'));
+    } catch {
+      throw new DisplayError('Check your input or file and try again.');
+    }
+    const input = talkInput.parse(data);
+    return talkTurn(key, input, f instanceof File ? f : undefined);
+  }
   if (action === 'transcribe' || action === 'document') {
     if (!key) throw new DisplayError('This service is currently unavailable.');
     const form = await req.formData(),
@@ -129,6 +147,31 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
         engine: 'sarvam',
       };
     }
+    case 'insight': {
+      if (!key) throw new DisplayError('Connect Sarvam for an AI summary.', 503);
+      const count = z.number().int().min(0).max(100000);
+      const facts = z
+        .object({
+          total: count,
+          done: count,
+          rate: count.max(100),
+          timed: count,
+          bestHour: z.number().int().min(-1).max(23),
+          bestHourCount: count,
+          sameDay: count,
+          postponed: count,
+          repeat: count,
+          streak: count,
+          missed: count,
+          kinds: z.array(z.object({ kind: z.enum(kinds), total: count, done: count }).strict()).max(kinds.length),
+        })
+        .strict()
+        .parse(body.facts);
+      return workingStyle(key, facts, {
+        name: z.string().max(60).parse(body.name),
+        language: languages.parse(body.language),
+      });
+    }
     case 'speak':
       return synthesize(key, text.parse(body.text), languages.parse(body.language));
     case 'result': {
@@ -170,6 +213,12 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
       return approvedWrite(s.user?.id, account.sub!, id, a, () =>
         a.kind === 'email' ? google.sendEmail(account, a) : google.publishEvent(account, a, id),
       );
+    }
+    case 'reply': {
+      if (!google.signedIn(s.google) || body.account !== s.google.sub)
+        throw new DisplayError('Connect the Google account that sent this email.', 403);
+      const receipt = await sentReceipt(s.user?.id, z.uuid().parse(body.id));
+      return { reply: await google.findReply(s.google, receipt) };
     }
     default:
       throw new DisplayError('No such action.', 404);

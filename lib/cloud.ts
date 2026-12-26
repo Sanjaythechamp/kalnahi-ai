@@ -95,8 +95,23 @@ export const snapshot = z
       language: z.enum(['Hindi', 'English', 'Hinglish']),
       dark: z.boolean(),
       reminderStyle: z.enum(['Mom', 'Girlfriend', 'Friend', 'Father']).optional(),
+      ringAfter: z.number().int().min(1).max(15).optional(),
     }),
     chat: z.array(z.object({ role: z.enum(['assistant', 'user']), text: z.string() }).passthrough()).max(200),
+    contacts: z
+      .array(
+        z
+          .object({
+            id: z.uuid(),
+            name: z.string().max(60),
+            phone: z.string().max(20),
+            email: z.string().max(254),
+            instagram: z.string().max(30).optional(),
+          })
+          .strict(),
+      )
+      .max(500)
+      .optional(),
     draft: z
       .object({ actions: z.array(z.object({}).passthrough()).max(6) })
       .passthrough()

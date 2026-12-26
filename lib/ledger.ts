@@ -14,6 +14,29 @@ function known(row: RecordRow | undefined, fingerprint: string) {
     throw new DisplayError('Already attempted. Check your Google account before retrying.', 502);
   return { receipt: row.receipt };
 }
+// The Gmail message ID recorded when this approved action was sent. Reply lookups start here,
+// so a browser can only ask about messages this app sent.
+export async function sentReceipt(
+  user: string | undefined,
+  id: string,
+  root = join(process.cwd(), '.kalnahi', 'writes'),
+) {
+  z.uuid().parse(id);
+  let row: RecordRow | undefined;
+  if (user)
+    [row] = await database<RecordRow>('kn_actions', 'GET', {
+      user_id: 'eq.' + user,
+      action_id: 'eq.' + id,
+      select: 'fingerprint,receipt',
+    });
+  else
+    row = await readFile(join(root, id + '.json'), 'utf8').then(
+      (text) => JSON.parse(text) as RecordRow,
+      () => undefined,
+    );
+  if (!row?.receipt) throw new DisplayError('No sent email was found for this task.', 404);
+  return row.receipt;
+}
 export async function approvedWrite(
   user: string | undefined,
   account: string,

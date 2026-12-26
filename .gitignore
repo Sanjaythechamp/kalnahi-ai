@@ -13,3 +13,5 @@ next-env.d.ts
 .vercel/
 tmp/
 .private-voices/
+
+.superpowers/

@@ -20,10 +20,51 @@ import {
   Volume2,
   Check,
   Settings2,
+  Mail,
+  PhoneMissed,
+  Sparkles,
+  Menu,
+  Mic,
+  Keyboard,
+  Clock,
+  CircleCheck,
+  TrendingUp,
+  LifeBuoy,
+  Users,
+  Trash2,
+  Send,
+  Clapperboard,
 } from 'lucide-react';
 import { Brand, Modal, Orb, Schedule, Symbol, Rows, summary, download } from './ui';
-import { api, ClientError, Field, Voice, ProviderView, Editor, RecipientField, errorOf } from './inputs';
+import {
+  api,
+  ClientError,
+  Field,
+  Voice,
+  ProviderView,
+  Editor,
+  RecipientField,
+  SendTime,
+  ReelFields,
+  errorOf,
+} from './inputs';
+import {
+  recipientName,
+  contactPhone,
+  fillRecipients,
+  sendDue,
+  isMessage,
+  instagramUser,
+  instagramUrl,
+  reelParts,
+  type Contact,
+} from '../lib/core';
+import { patterns, patternFacts, localSummary, recoveryDates, hourLabel } from '../lib/patterns';
 import Calls, { isCallReviewRequest, useCallReview } from './Calls';
+import Talk, { type TalkResult } from './Talk';
+import * as bell from '../lib/ring';
+import { chime } from './talkAudio';
+import { applyTalk, type TalkReply } from '../lib/talk';
 import { reminderStyles, type ReminderStyle } from '../lib/core';
 import PersonalVoice, { personalAudio, voiceKey } from './PersonalVoice';
 import { speakReminder } from './reminderVoice';
@@ -59,11 +100,20 @@ import {
   whatsappUrl,
   slotIssue,
   overlaps,
+  preferredWindow,
+  outsideWindow,
 } from '../lib/core';
 
 type Draft = Plan & { engine: string };
 
-type Workspace = { items: Item[]; chat: Chat[]; doc?: Evidence; draft?: Draft; cfg: Settings };
+type Workspace = {
+  items: Item[];
+  chat: Chat[];
+  doc?: Evidence;
+  draft?: Draft;
+  cfg: Settings;
+  contacts?: Contact[];
+};
 type Link = Connection & { account?: string };
 type ServiceResult = { info: RequestInfo; ownerKey: string; providerKey: string };
 const local: Link = { source: 'local', sarvam: false, google: false, configured: false };
@@ -73,9 +123,15 @@ const initial: Workspace = {
   cfg: { name: 'Sanjay', language: 'Hinglish', dark: false },
 };
 const key = 'kalnahi.workspace.1';
-const navigation = { Today: House, Chat: MessageCircle, Tasks: ListChecks, Calendar: CalendarDays };
+const navigation = {
+  Today: House,
+  Chat: MessageCircle,
+  Tasks: ListChecks,
+  Calendar: CalendarDays,
+  Patterns: TrendingUp,
+};
 type Page = keyof typeof navigation;
-const filterChoices = ['All', 'Needs you', 'In progress', 'Done'] as const;
+const filterChoices = ['All', 'Pending', 'Needs you', 'In progress', 'Done'] as const;
 const titles = {
   settings: 'Assistant settings',
   review: 'Review your plan',
@@ -87,6 +143,8 @@ const titles = {
   reset: 'Clear this workspace?',
   edit: 'Edit draft',
   calls: 'Missed calls',
+  menu: 'Menu',
+  contacts: 'Contacts',
 };
 type Panel = keyof typeof titles | '';
 const groupOf = (v: Item) =>
@@ -151,6 +209,10 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     [editing, edit] = useState<Action>(empty()),
     [now, tick] = useState(Date.now());
   const [listening, playback] = useState(false);
+  const [style, describe] = useState<{ stamp: string; text: string }>();
+  const [person, fill] = useState({ name: '', phone: '', email: '', instagram: '' });
+  const snoozed = useRef(new Set<string>());
+  const [, redraw] = useState(0);
   const [upload, pick] = useState<File>(),
     [docJob, remember] = useState<{ job: string; name: string }>();
   const feed = useRef<HTMLDivElement>(null),
@@ -168,6 +230,31 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     'Approve ' + (draft?.actions.length || 0) + ' action' + (draft?.actions.length === 1 ? '' : 's');
   const needs = items.filter((a) => groupOf(a) === 'Needs you'),
     active = items.filter((a) => groupOf(a) === 'In progress');
+  const pending = items.filter((a) => a.status !== 'done').length,
+    completed = items.length - pending;
+  // Recipients already used in this workspace, newest first, offered as one-tap suggestions.
+  const used = (kind: 'email' | 'whatsapp' | 'instagram') => [
+    ...new Set(items.filter((a) => a.kind === kind && a.recipient.trim()).map((a) => a.recipient.trim())),
+  ];
+  const people = w.contacts || [];
+  const contacts = {
+    email: [
+      ...people.filter((c) => c.email).map((c) => ({ label: c.name + ' · ' + c.email, value: c.email })),
+      ...used('email'),
+    ],
+    whatsapp: [
+      ...people.filter((c) => c.phone).map((c) => ({ label: c.name + ' · ' + c.phone, value: c.phone })),
+      ...used('whatsapp'),
+    ],
+    instagram: [
+      ...people
+        .filter((c) => c.instagram)
+        .map((c) => ({ label: c.name + ' · @' + c.instagram, value: c.instagram! })),
+      ...used('instagram'),
+    ],
+  };
+  // Message drafts whose send time has arrived.
+  const sendNow = items.filter((i) => sendDue(i, now) && !snoozed.current.has(i.id));
   const slot = items.filter((a) => scheduled(a) && a.date === day);
   const due = followUps(items, today);
   const first = needs[0] || active[0];
@@ -197,13 +284,20 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     respond('');
     view('detail');
   }
-  function update(id: string, patch: Partial<Item>, log?: string) {
+  function update(id: string, change: Partial<Item>, log?: string) {
+    // A new date or time starts that task's reminder and call over.
+    const patch = bell.retimed(change);
     set((old) => {
       const item = old.items.find((i) => i.id === id);
       if (!item) return old;
+      // Record when things get finished and how often they are pushed later. Patterns reads these.
+      const track: Partial<Item> = {};
+      if (patch.status === 'done' && item.status !== 'done') track.finished = Date.now();
+      if (patch.status && patch.status !== 'done' && item.status === 'done') track.finished = undefined;
+      if (patch.due && item.due && patch.due > item.due) track.moved = (item.moved || 0) + 1;
       return {
         ...old,
-        items: old.items.map((v) => (v.id === id ? { ...v, ...patch } : v)),
+        items: old.items.map((v) => (v.id === id ? { ...v, ...patch, ...track } : v)),
         chat: log ? activity(old.chat, item.title + '\n' + log) : old.chat,
       };
     });
@@ -221,6 +315,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     const action = empty(kind);
     if (kind === 'event') action.date = day;
     if (kind === 'whatsapp') action.title = 'WhatsApp message';
+    if (kind === 'instagram') action.title = 'Instagram reel';
     set((old) => ({
       ...old,
       draft: {
@@ -384,11 +479,109 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         n.close();
       };
       fresh.forEach((k) => alerted.current.add(k));
+      chime();
     } catch {
       enableReminders(false);
       problem('Browser alerts are unavailable. Review due tasks on Today.');
     }
   }, [ready, reminders, items, today, provider]);
+  useEffect(() => {
+    if (!ready || !reminders) return;
+    const fresh = items.filter((i) => sendDue(i, now) && !alerted.current.has('send/' + i.id));
+    if (!fresh.length) return;
+    try {
+      const n = new Notification('Time to send your message', {
+        body: fresh.length === 1 ? fresh[0].title : fresh.length + ' messages are ready to send.',
+        tag: 'kalnahi-send',
+      });
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+      fresh.forEach((i) => alerted.current.add('send/' + i.id));
+      chime();
+    } catch {
+      // The in-app banner still shows.
+    }
+  }, [ready, reminders, items, now]);
+  // kalNahi calls: a timed task with the switch on reminds at its time and rings if that is ignored.
+  const [ringNow, ringTick] = useState(Date.now());
+  const [talking, talk] = useState<{ id: string; start: 'ringing' | 'answered'; at: number }>();
+  const draftedInCall = useRef(false);
+  const reminded = useRef(new Set<string>());
+  const anyRing = items.some(bell.canRing);
+  const ringReady = ready && !provider.length;
+  const reminding = ringReady ? items.filter((i) => bell.ringPhase(i, ringNow, cfg.ringAfter) === 'remind') : [];
+  const ringing = ringReady && !talking ? bell.nextRing(items, ringNow, cfg.ringAfter) : undefined;
+  const talkItem = talking && items.find((i) => i.id === talking.id);
+  useEffect(() => {
+    if (!anyRing) return;
+    ringTick(Date.now());
+    const timer = setInterval(() => ringTick(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, [anyRing]);
+  useEffect(() => {
+    if (ringing) talk({ id: ringing.id, start: 'ringing', at: Date.now() });
+  }, [ringing?.id]);
+  useEffect(() => {
+    if (!ready || provider.length) return;
+    const url = new URL(location.href);
+    const id = url.searchParams.get('talk');
+    if (!id) return;
+    url.searchParams.delete('talk');
+    history.replaceState({}, '', url.pathname + url.search);
+    if (items.some((i) => i.id === id && i.kind === 'task' && i.status === 'open')) talk({ id, start: 'answered', at: Date.now() });
+  }, [ready]);
+  // If the task vanishes mid-call (deleted in another tab), release the line so later calls can ring.
+  useEffect(() => {
+    if (talking && !talkItem) talk(undefined);
+  }, [talking, talkItem]);
+  useEffect(() => {
+    for (const i of reminding) {
+      const mark = i.id + '/' + bell.ringTime(i);
+      if (reminded.current.has(mark)) continue;
+      reminded.current.add(mark);
+      chime();
+      if (!reminders) continue;
+      try {
+        const n = new Notification(i.title, { body: 'Planned for ' + clock(i.time) + '.', tag: 'kalnahi-ring-' + i.id });
+        n.onclick = () => {
+          window.focus();
+          n.close();
+          update(i.id, bell.acknowledged(i));
+        };
+      } catch {
+        // The in-app reminder still shows.
+      }
+    }
+  }, [reminding.map((i) => i.id + '/' + bell.ringTime(i)).join(), reminders]);
+  function talkReplied(reply: TalkReply, ids: Record<string, string>) {
+    if (reply.actions.some((a) => a.kind !== 'task')) draftedInCall.current = true;
+    set((old) =>
+      applyTalk(old, reply, ids, { now: Date.now(), language: cfg.language, newId: () => crypto.randomUUID() }),
+    );
+  }
+  function talkEnded(result: TalkResult, turns: { role: 'user' | 'assistant'; text: string }[]) {
+    const id = talking?.id;
+    // An answered call is stamped with when it began, so a task moved during a long call still rings at its new time.
+    const at = result === 'answered' && talking ? talking.at : Date.now();
+    set((old) => {
+      const item = old.items.find((i) => i.id === id);
+      if (!item) return old;
+      const patch = result === 'snoozed' ? bell.snoozed(item, Date.now()) : bell.rang(item, result, at);
+      return {
+        ...old,
+        items: old.items.map((i) => (i.id === id ? { ...i, ...patch } : i)),
+        chat: turns.length
+          ? ([...activity(old.chat, 'Call about ' + item.title), ...turns].slice(-80) as Chat[])
+          : old.chat,
+      };
+    });
+    talk(undefined);
+    ringTick(Date.now());
+    if (draftedInCall.current) view('review');
+    draftedInCall.current = false;
+  }
   async function toggleReminders() {
     if (reminders) return enableReminders(false);
     try {
@@ -465,6 +658,12 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         history: planningHistory(w.chat),
       });
       type('');
+      // Numbers and addresses come from saved contacts on this device, never from the model.
+      const filled = fillRecipients(result.actions, people, text);
+      if (filled.some((a, n) => a !== result.actions[n])) {
+        result.actions = filled;
+        if (result.engine === 'sarvam') result.reply = reviewCopy(filled, cfg.language);
+      }
       set((old) => ({
         ...old,
         chat: [
@@ -501,12 +700,17 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       const added: Item[] = [];
       for (const a of draft.actions) {
         const id = crypto.randomUUID();
-        const message = a.kind === 'email' || a.kind === 'whatsapp';
+        const message = isMessage(a.kind);
         const item: Item = {
           ...strip(a),
           id,
           status: message ? 'draft' : a.kind === 'event' ? 'booked' : 'open',
+          made: Date.now(),
         };
+        // A dated task is a reminder: flag it on that day and include it in browser alerts.
+        if (a.kind === 'task' && a.date) item.due = a.date;
+        // A message with a send time is flagged on that day and announced at that time.
+        if (message && a.date && a.time) item.due = a.date;
         if (a.kind === 'service') {
           const data = await api<ServiceResult>('service', {
             op: 'create',
@@ -593,6 +797,21 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         }
         throw e;
       }
+    });
+  }
+  function checkReply(i: Item) {
+    void run('Checking Gmail for a reply…', async () => {
+      const { reply } = await api<{ reply: Item['reply'] | null }>('reply', {
+        account: link.account,
+        id: i.id,
+      });
+      if (!reply) {
+        tell('No reply yet.');
+        return;
+      }
+      const changed = reply.at !== i.reply?.at;
+      update(i.id, { reply }, changed ? 'Reply received from ' + reply.from : undefined);
+      tell(changed ? 'Reply received.' : 'No newer reply.');
     });
   }
   function changeConnection(path: string, data: object = {}) {
@@ -700,7 +919,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   function voice() {
     view('voice');
   }
-  function composer() {
+  function composer(home = false) {
     const sending = !!query.trim();
     return (
       <form
@@ -717,7 +936,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         <input
           ref={input}
           aria-label="Message kalNahi"
-          placeholder="What can I take care of?"
+          placeholder={home ? 'e.g. Remind me to call mummy tomorrow at 6 pm' : 'What can I take care of?'}
           autoComplete="off"
           value={query}
           onChange={(e) => type(e.target.value)}
@@ -735,6 +954,11 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             <FileText />
           </button>
         )}
+        {sending && (
+          <button type="button" aria-label="Voice mode" className="icon" disabled={!!busy} onClick={voice}>
+            <AudioLines />
+          </button>
+        )}
         <button
           className="primary"
           type="submit"
@@ -742,7 +966,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           disabled={!!busy}
         >
           {sending ? <ArrowUp /> : <AudioLines />}
-          <span>{sending ? 'Send' : 'Voice'}</span>
+          <span>{sending ? (home ? 'Create task' : 'Send') : 'Voice'}</span>
         </button>
       </form>
     );
@@ -782,27 +1006,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         Review
       </button>
     </div>
-  ) : (
-    <div className="card pad service">
-      <div className="inline">
-        <Symbol kind="service" />
-        <div>
-          <h3>Plan a service visit</h3>
-          <small>Home · Try a request</small>
-        </div>
-      </div>
-      <p>Ask for an RO service, review the fee and choose a time that fits your day.</p>
-      <div className="actions">
-        <button className="bluebtn" onClick={() => suggested(repair)}>
-          Use example
-        </button>
-        <button className="secondary" onClick={() => view('document')}>
-          <FileText />
-          Add agreement
-        </button>
-      </div>
-    </div>
-  );
+  ) : null;
   const schedule = <Schedule date={day} items={items} select={selectDay} open={details} />;
   const top = (title: string, sub: string) => (
     <div className="pagehead">
@@ -812,62 +1016,177 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   );
   const home = (
     <>
-      <section className="hero">
+      <section className="hero center">
+        <Orb onClick={voice} />
         <div className="eyebrow">
           <Sun />
-          {pretty(today, { weekday: 'long', day: 'numeric', month: 'long' })}
+          {greet}, {cfg.name.trim() || 'there'} · {pretty(today, { weekday: 'long', day: 'numeric', month: 'long' })}
         </div>
-        <h1>
-          {greet}, <span>{cfg.name.trim() || 'there'}.</span>
-        </h1>
-        <p>
-          {decision ? decision + ' to review' : 'All caught up'} &nbsp;·&nbsp; {active.length} in progress
+        <h1>Create a task</h1>
+        <p className="ask">
+          Tell kalNahi what you need to do or remember. It plans the task, keeps it for you and reminds you on
+          the day.
         </p>
-        <Orb onClick={voice} />
-        {page === 'Today' && composer()}
-        <div className="actions">
-          <button className="chip" onClick={() => create('email')}>Draft email</button>
-          <button className="chip" onClick={() => create('whatsapp')}>Draft WhatsApp</button>
-          <button className="chip" onClick={() => view('calls')}>Check missed calls</button>
+        <div className="modes">
+          <button className="mode voice" onClick={voice}>
+            <Mic className="i" />
+            <span>
+              <b>Speak your task</b>
+              <small>Hindi, English or Hinglish</small>
+            </span>
+          </button>
+          <button className="mode" onClick={() => input.current?.focus()}>
+            <Keyboard className="i" />
+            <span>
+              <b>Type your task</b>
+              <small>Write it in your own words</small>
+            </span>
+          </button>
         </div>
+        {page === 'Today' && composer(true)}
+        <div className="actions">
+          <button className="chip" onClick={() => create('email')}>
+            <Mail className="i" />
+            Draft email
+          </button>
+          <button className="chip" onClick={() => create('whatsapp')}>
+            <MessageCircle className="i" />
+            Draft WhatsApp
+          </button>
+          <button className="chip" onClick={() => create('event')}>
+            <CalendarDays className="i" />
+            Block time
+          </button>
+          <button className="chip" onClick={() => create('instagram')}>
+            <Clapperboard className="i" />
+            Send a reel
+          </button>
+          <button className="chip" onClick={() => view('contacts')}>
+            <Users className="i" />
+            Contacts
+          </button>
+          <button className="chip" onClick={() => view('calls')}>
+            <PhoneMissed className="i" />
+            Missed calls
+          </button>
+          <button className="chip" onClick={() => suggested(cfg.language === 'English' ? example : hinglish)}>
+            <Sparkles className="i" />
+            Try an example
+          </button>
+        </div>
+        <div className="checks">
+          <button
+            className="check"
+            onClick={() => {
+              go('Tasks');
+              choose('Pending');
+            }}
+          >
+            <Clock className="i" />
+            <span>
+              <b>Check pending tasks</b>
+              <small>
+                {pending ? pending + ' waiting' + (decision ? ' · ' + decision + ' need you' : '') : 'Nothing pending'}
+              </small>
+            </span>
+            <strong>{pending}</strong>
+          </button>
+          <button
+            className="check done"
+            onClick={() => {
+              go('Tasks');
+              choose('Done');
+            }}
+          >
+            <CircleCheck className="i" />
+            <span>
+              <b>Check completed tasks</b>
+              <small>{completed ? completed + ' finished' : 'Nothing completed yet'}</small>
+            </span>
+            <strong>{completed}</strong>
+          </button>
+        </div>
+        <p className="status">Nothing is sent without your approval</p>
       </section>
-      <div className="grid">
-        <section>
-          <div className="title">
-            <h2>
-              {decision ? 'Needs your input' : first ? 'Up next' : 'Get started'}
-              {decision > 0 && <span className="count hot">{decision}</span>}
-            </h2>
-          </div>
-          {callout}
-          <div className="title second">
-            <h2>{active.length ? 'In progress' : 'Quick actions'}</h2>
-            <button className="link" onClick={() => go('Tasks')}>
-              View tasks
-            </button>
-          </div>
-          {active.length ? (
-            <Rows items={active.slice(0, 4)} open={details} />
-          ) : (
-            <div className="card">
-              <button className="row" onClick={() => suggested(example)}>
-                <Symbol kind="email" />
-                <div>
-                  <h3>Follow up and block time</h3>
-                  <small>Try two actions in one request</small>
-                </div>
-                <ArrowUpRight className="i" />
-              </button>
-              <button className="row" onClick={() => create('event')}>
-                <Symbol kind="event" />
-                <div>
-                  <h3>Reserve focus time</h3>
-                  <small>Choose a date and duration</small>
-                </div>
-                <Plus className="i" />
+    </>
+  );
+  function menu() {
+    return (
+      <div className="stack">
+        {callout && (
+          <section>
+            <div className="title">
+              <h2>
+                {decision || draft ? 'Needs your input' : 'Up next'}
+                {decision > 0 && <span className="count hot">{decision}</span>}
+              </h2>
+            </div>
+            {callout}
+          </section>
+        )}
+        {active.length > 0 && (
+          <section>
+            <div className="title">
+              <h2>In progress</h2>
+              <button className="link" onClick={() => go('Tasks')}>
+                View tasks
               </button>
             </div>
-          )}
+            <Rows items={active.slice(0, 4)} open={details} />
+          </section>
+        )}
+        <section>
+          <div className="title">
+            <h2>Quick actions</h2>
+          </div>
+          <div className="card">
+            <button className="row" onClick={() => view('contacts')}>
+              <span className="glyph">
+                <Users />
+              </span>
+              <div>
+                <h3>Contacts</h3>
+                <small>
+                  {people.length
+                    ? people.length + (people.length === 1 ? ' person saved' : ' people saved')
+                    : 'Save numbers once, then just say the name'}
+                </small>
+              </div>
+              <ChevronRight className="i" />
+            </button>
+            <button className="row" onClick={() => suggested(example)}>
+              <Symbol kind="email" />
+              <div>
+                <h3>Follow up and block time</h3>
+                <small>Try two actions in one request</small>
+              </div>
+              <ArrowUpRight className="i" />
+            </button>
+            <button className="row" onClick={() => create('event')}>
+              <Symbol kind="event" />
+              <div>
+                <h3>Reserve focus time</h3>
+                <small>Choose a date and duration</small>
+              </div>
+              <Plus className="i" />
+            </button>
+            <button className="row" onClick={() => suggested(repair)}>
+              <Symbol kind="service" />
+              <div>
+                <h3>Plan a service visit</h3>
+                <small>Try an RO service request</small>
+              </div>
+              <ArrowUpRight className="i" />
+            </button>
+            <button className="row" onClick={() => view('document')}>
+              <Symbol kind="task" />
+              <div>
+                <h3>Add an agreement or invoice</h3>
+                <small>Read the terms before a service request</small>
+              </div>
+              <Plus className="i" />
+            </button>
+          </div>
         </section>
         <section>
           <div className="title">
@@ -878,7 +1197,9 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             </button>
           </div>
           {schedule}
-          <div className="title second">
+        </section>
+        <section>
+          <div className="title">
             <h2>Connections</h2>
             <button className="link" onClick={() => view('settings')}>
               Manage
@@ -895,8 +1216,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           </div>
         </section>
       </div>
-    </>
-  );
+    );
+  }
   function chatView() {
     return (
       <section className="narrow">
@@ -959,6 +1280,308 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       </section>
     );
   }
+  // Instagram cannot be handed a message. Put the link on the clipboard, then open that person's chat.
+  function sendReel(i: Item) {
+    const { link, note } = reelParts(i.details);
+    const url = instagramUrl(i.recipient);
+    if (!url || !link) {
+      problem('Add the Instagram username and the reel link first.');
+      return;
+    }
+    const text = [link, note].filter(Boolean).join('\n');
+    const opened = window.open(url, '_blank', 'noopener');
+    void navigator.clipboard.writeText(text).then(
+      () => tell('Reel link copied. Paste it in the Instagram chat and press Send.'),
+      () => tell('Could not copy automatically. Copy the link from this task, then paste it in Instagram.'),
+    );
+    if (!opened) problem('Your browser blocked the Instagram window. Allow pop-ups for this page and try again.');
+    selectId(i.id);
+    view('detail');
+  }
+  function messageTo(c: Contact) {
+    if (draft) {
+      view('review');
+      tell('Finish or discard your current plan before starting a new one.');
+      return;
+    }
+    set((old) => ({
+      ...old,
+      draft: {
+        engine: 'manual',
+        reply: 'Write the message and choose when to be reminded.',
+        actions: [
+          c.phone
+            ? { ...empty('whatsapp'), title: 'Message to ' + c.name, recipient: c.phone }
+            : c.email
+              ? { ...empty('email'), title: 'Email to ' + c.name, recipient: c.email }
+              : { ...empty('instagram'), title: 'Reel for ' + c.name, recipient: c.instagram || '' },
+        ],
+      },
+    }));
+    view('review');
+  }
+  function contactsPanel() {
+    const name = person.name.trim();
+    const phone = person.phone.trim() ? contactPhone(person.phone) : '';
+    const email = person.email.trim();
+    const insta = person.instagram.trim() ? instagramUser(person.instagram) : '';
+    const issue = !name
+      ? ''
+      : person.phone.trim() && !phone
+        ? 'Enter the number with its country code, for example +91 98765 43210.'
+        : email && !emailOk(email)
+          ? 'Check the email address.'
+          : person.instagram.trim() && !insta
+            ? 'Check the Instagram username. Use letters, numbers, dots and underscores.'
+            : !phone && !email && !insta
+            ? 'Add a phone number, an email address or an Instagram username.'
+            : people.some((c) => c.name.toLowerCase() === name.toLowerCase())
+              ? 'You already saved someone with this name. Use a different name, such as “Rahul office”.'
+              : '';
+    const save = () => {
+      set((old) => ({
+        ...old,
+        contacts: [
+          ...(old.contacts || []),
+          { id: crypto.randomUUID(), name, phone, email, ...(insta && { instagram: insta }) },
+        ].sort((a, b) =>
+          a.name.localeCompare(b.name),
+        ),
+      }));
+      fill({ name: '', phone: '', email: '', instagram: '' });
+      tell(name + ' saved. You can now say “message ' + name.split(/\s+/)[0] + ' at 5 PM”.');
+    };
+    return (
+      <div className="stack contacts">
+        <p className="note">
+          Save people once. Then say or type “send a message to Rahul at 5 PM” and kalNahi fills in the number.
+          Contacts stay in your workspace and are not sent to the AI.
+        </p>
+        <form
+          className="stack"
+          onSubmit={(e: FormEvent) => {
+            e.preventDefault();
+            if (name && !issue) save();
+          }}
+        >
+          <Field
+            label="Name"
+            placeholder="e.g. Rahul"
+            max={60}
+            value={person.name}
+            update={(v) => fill({ ...person, name: v })}
+          />
+          <Field
+            label="WhatsApp number"
+            type="tel"
+            placeholder="e.g. +91 98765 43210"
+            max={20}
+            value={person.phone}
+            update={(v) => fill({ ...person, phone: v })}
+          />
+          <Field
+            label="Email (optional)"
+            type="email"
+            placeholder="e.g. rahul@gmail.com"
+            max={254}
+            value={person.email}
+            update={(v) => fill({ ...person, email: v })}
+          />
+          <Field
+            label="Instagram username (optional)"
+            placeholder="e.g. rahul.sharma"
+            max={60}
+            value={person.instagram}
+            update={(v) => fill({ ...person, instagram: v })}
+          />
+          {issue && <small className="error">{issue}</small>}
+          <button className="primary" type="submit" disabled={!name || !!issue}>
+            <Plus />
+            Save contact
+          </button>
+        </form>
+        {people.length > 0 && (
+          <div className="card">
+            {people.map((c) => (
+              <div className="row person" key={c.id}>
+                <span className="avatar">{c.name.slice(0, 1).toUpperCase()}</span>
+                <div>
+                  <h3>{c.name}</h3>
+                  <small>
+                    {[c.phone, c.email, c.instagram && '@' + c.instagram].filter(Boolean).join(' · ')}
+                  </small>
+                </div>
+                <button className="icon" aria-label={'Message ' + c.name} onClick={() => messageTo(c)}>
+                  <Send />
+                </button>
+                <button
+                  className="icon"
+                  aria-label={'Delete ' + c.name}
+                  onClick={() =>
+                    set((old) => ({ ...old, contacts: (old.contacts || []).filter((v) => v.id !== c.id) }))
+                  }
+                >
+                  <Trash2 />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+  function patternsView() {
+    const p = patterns(items, now);
+    const facts = patternFacts(p);
+    const stamp = JSON.stringify(facts);
+    const summary = style?.stamp === stamp ? style.text : '';
+    const recover = () => {
+      const dates = recoveryDates(p, now);
+      set((old) => ({
+        ...old,
+        items: old.items.map((v) => (dates[v.id] ? { ...v, due: dates[v.id] } : v)),
+        chat: activity(
+          old.chat,
+          'Recovery plan\n' +
+            p.focus.length +
+            ' for today' +
+            (p.later.length ? ', ' + p.later.length + ' spread over the next days.' : '.'),
+        ),
+      }));
+      tell('Recovery plan saved. Today has ' + p.focus.length + (p.focus.length === 1 ? ' task.' : ' tasks.'));
+    };
+    const ask = () =>
+      run('Reading your pattern…', async () => {
+        const text = link.sarvam
+          ? (await api<{ text: string }>('insight', { facts, name: cfg.name, language: cfg.language })).text
+          : localSummary(p);
+        describe({ stamp, text });
+      });
+    return (
+      <section className="narrow patterns">
+        {top('Your pattern', 'How you actually get things done, worked out from your own tasks.')}
+        {p.missed.length > 0 && (
+          <div className="card pad recovery">
+            <div className="inline">
+              <LifeBuoy className="i" />
+              <div>
+                <h3>Recovery mode</h3>
+                <small>
+                  You missed {p.missed.length} {p.missed.length === 1 ? 'task' : 'tasks'}.{' '}
+                  {p.later.length
+                    ? 'Let’s focus on the ' + p.focus.length + ' most important today.'
+                    : 'Let’s get ' + (p.focus.length === 1 ? 'it' : 'them') + ' done today.'}
+                </small>
+              </div>
+            </div>
+            <Rows items={p.focus} open={details} />
+            {p.later.length > 0 && (
+              <small>
+                The other {p.later.length} will be spread over the next days, two per day, so today stays
+                manageable.
+              </small>
+            )}
+            <button className="bluebtn" onClick={recover}>
+              Use this recovery plan
+            </button>
+          </div>
+        )}
+        <div className="stats">
+          <div className="card pad stat">
+            <small>Completed</small>
+            <strong>
+              {p.done}
+              <span> of {p.total}</span>
+            </strong>
+            <div className="meter" role="img" aria-label={p.rate + ' percent complete'}>
+              <i style={{ width: p.rate + '%' }} />
+            </div>
+          </div>
+          <div className="card pad stat">
+            <small>Best time</small>
+            <strong>
+              {p.window && p.window.count >= 2
+                ? hourLabel(p.window.from) + ' – ' + hourLabel(p.window.from + 2)
+                : '—'}
+            </strong>
+            <small>{p.window && p.window.count >= 2 ? 'When you finish most' : 'Needs 3 completed tasks'}</small>
+          </div>
+          <div className="card pad stat">
+            <small>Postponed</small>
+            <strong>{p.postponed}</strong>
+            <small>{p.repeat ? p.repeat + ' more than once' : 'Moved to a later day'}</small>
+          </div>
+          <div className="card pad stat">
+            <small>Streak</small>
+            <strong>
+              {p.streak}
+              <span> {p.streak === 1 ? 'day' : 'days'}</span>
+            </strong>
+            <small>Days in a row with a completion</small>
+          </div>
+        </div>
+        <div className="title second">
+          <h2>What kalNahi noticed</h2>
+        </div>
+        <div className="card pad">
+          {p.insights.length ? (
+            <ul className="noticed">
+              {p.insights.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="note">
+              Not enough activity yet. Create tasks and mark them complete, and your patterns will appear here.
+              Timing is tracked from today onward.
+            </p>
+          )}
+        </div>
+        <div className="title second">
+          <h2>Your working style</h2>
+        </div>
+        <div className="card pad stack">
+          {summary ? (
+            <>
+              <p className="text">{summary}</p>
+              {sound(summary)}
+            </>
+          ) : (
+            <p className="note">
+              {link.sarvam
+                ? 'Get a short AI read of how you work. Only counts are sent, never your task text.'
+                : 'Get a short read of how you work. Connect Sarvam in Settings for an AI-written version.'}
+            </p>
+          )}
+          <button className="primary" disabled={!!busy || p.total < 3} onClick={ask}>
+            <Sparkles />
+            {summary ? 'Refresh summary' : 'Describe my working style'}
+          </button>
+          {p.total < 3 && <small>Available once you have at least 3 tasks.</small>}
+        </div>
+        {p.byKind.length > 0 && (
+          <>
+            <div className="title second">
+              <h2>By type</h2>
+            </div>
+            <div className="card pad stack">
+              {p.byKind.map((k) => (
+                <div className="kindrow" key={k.kind}>
+                  <span>{labels[k.kind]}</span>
+                  <div className="meter" role="img" aria-label={k.rate + ' percent complete'}>
+                    <i style={{ width: k.rate + '%' }} />
+                  </div>
+                  <small>
+                    {k.done} of {k.total}
+                  </small>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
+    );
+  }
   function tasksView() {
     return (
       <section className="narrow">
@@ -973,11 +1596,16 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         <div className="tabs">
           {filterChoices.map((f) => (
             <button key={f} className="chip" aria-pressed={filter === f} onClick={() => choose(f)}>
-              {f}
+              {f === 'Done' ? 'Completed' : f}
             </button>
           ))}
         </div>
-        <Rows items={items.filter((i) => filter === 'All' || groupOf(i) === filter)} open={details} />
+        <Rows
+          items={items.filter((i) =>
+            filter === 'All' ? true : filter === 'Pending' ? i.status !== 'done' : groupOf(i) === filter,
+          )}
+          open={details}
+        />
       </section>
     );
   }
@@ -1087,6 +1715,21 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           </p>
         )}
 
+        <h3>kalNahi calls</h3>
+        <label className="field">
+          Call me after
+          <select value={cfg.ringAfter ?? 5} onChange={(event) => config({ ringAfter: Number(event.target.value) })}>
+            {[1, 5, 10, 15].map((n) => (
+              <option key={n} value={n}>
+                {n} {n === 1 ? 'minute' : 'minutes'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="note">
+          For tasks with “Call me if I miss this” on. kalNahi rings in this tab when a reminder gets no response.
+          Task titles are shared with Sarvam during a call.
+        </p>
         <h3>Follow-up reminders</h3>
         <p className="note">
           Get a browser alert for due reviews while this tab is open. Alerts hide task details.
@@ -1135,6 +1778,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             index={i}
             change={(v) => changeDraft(plan.actions.map((x, j) => (i === j ? v : x)))}
             remove={() => changeDraft(plan.actions.filter((_, j) => i !== j))}
+            me={cfg.name}
+            contacts={contacts}
           />
         ))}
         {plan.actions.length < 6 && (
@@ -1236,8 +1881,12 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     const conflict = proposed && items.some((v) => scheduled(v) && overlaps(v, proposed));
     const href = location.origin + '/#provider/' + info.id + '/' + i.providerKey;
     const expired = info.expires <= Date.now();
+    // Provider links last 48 hours, so the request was written on this day.
+    const wanted = preferredWindow(i.details, dayIST(info.expires - 48 * 3600000));
+    const outside = !!proposed && outsideWindow(proposed, wanted);
     return (
       <>
+        {wanted && <p className="note">You asked for · {wanted.label}</p>}
         {info.offer && (
           <div className="facts">
             <b>Provider offer</b>
@@ -1259,6 +1908,12 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               {proposed && (
                 <>
                   {conflict && <p className="error">Time conflict. This overlaps a local booking.</p>}
+                  {outside && (
+                    <p className="error">
+                      Outside the time you asked for ({wanted!.label}). Ask for another time, or confirm only
+                      if you accept the change.
+                    </p>
+                  )}
                   {proposed.fee > 0 && (
                     <p className="error">Above the ₹0 limit. Ask for a waiver or close this request.</p>
                   )}
@@ -1272,7 +1927,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
                   )}
                   {!conflict && proposed.fee === 0 && (
                     <button className="bluebtn" disabled={!!busy} onClick={() => refreshOffer(i, 'accept')}>
-                      Confirm ₹0 visit on local calendar
+                      {outside ? 'Accept the different time and confirm ₹0 visit' : 'Confirm ₹0 visit on local calendar'}
                     </button>
                   )}
                   <Field
@@ -1333,6 +1988,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     const sendable = i.kind === 'email' && i.status === 'draft';
     const whatsappDraft = i.kind === 'whatsapp' && i.status === 'draft';
     const whatsapp = whatsappDraft && whatsappUrl(i.recipient, i.details);
+    const reelDraft = i.kind === 'instagram' && i.status === 'draft';
     const mailto = sendable && !link.google && emailOk(i.recipient)
       ? 'mailto:' + encodeURIComponent(i.recipient).replace('%40', '@') +
         '?subject=' + encodeURIComponent(i.title) + '&body=' + encodeURIComponent(i.details)
@@ -1346,7 +2002,9 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             <small>{summary(i)}</small>
           </div>
         </div>
-        {i.recipient && (i.kind === 'email' || i.kind === 'whatsapp') && <strong>To {i.recipient}</strong>}
+        {i.recipient && isMessage(i.kind) && (
+          <strong>To {i.kind === 'instagram' ? '@' + i.recipient : i.recipient}</strong>
+        )}
         {i.details && <p className="text">{i.details}</p>}
         {i.kind === 'service' && w.doc && (
           <details>
@@ -1365,12 +2023,28 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           </div>
         )}
         {i.remote && <small>Google reference · {i.receipt}</small>}
+        {i.kind === 'email' && i.reply && (
+          <div className="facts">
+            <b>Reply from {i.reply.from}</b>
+            <small>{new Date(i.reply.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST</small>
+            <p className="text">{i.reply.text}</p>
+          </div>
+        )}
+        {i.kind === 'email' && i.remote && i.status !== 'draft' && (
+          link.google ? (
+            <button className="secondary" disabled={!!busy} onClick={() => checkReply(i)}>
+              {i.reply ? 'Check for a newer reply' : 'Check for reply'}
+            </button>
+          ) : (
+            <small>Connect Google in Settings to check for a reply to this email.</small>
+          )
+        )}
         {(i.status === 'uncertain' || i.googleUncertain) && (
           <p className="error">
             Google did not confirm the result. Check your account manually before repeating this action.
           </p>
         )}
-        {(sendable || whatsappDraft) && (
+        {(sendable || whatsappDraft || reelDraft) && (
           <div className="actions">
             <button
               className="secondary"
@@ -1412,6 +2086,23 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             </button>
           </>
         )}
+        {reelDraft && (
+          <>
+            <button className="bluebtn" onClick={() => sendReel(i)}>
+              Copy reel link and open Instagram
+            </button>
+            <small>
+              Instagram opens on @{i.recipient}’s chat. Paste the link there and press Send. When you return, mark
+              this reel as sent.
+            </small>
+            <button
+              className="secondary"
+              onClick={() => update(i.id, { status: 'sent' }, 'You marked this reel as sent.')}
+            >
+              I sent this on Instagram
+            </button>
+          </>
+        )}
         {mailto && (
           <>
             <a className="bluebtn" href={mailto}>Open in email app</a>
@@ -1425,6 +2116,19 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             <button className="primary" onClick={() => view('google')}>
               {sendable ? 'Review Gmail send' : 'Review Google event'}
             </button>
+          ) : sendable ? (
+            <>
+              <button
+                className="primary"
+                onClick={() => {
+                  view('settings');
+                  tell('Connect Google once to send from here. You confirm every email before it goes.');
+                }}
+              >
+                Send email
+              </button>
+              <small>Sending from kalNahi needs your Google account connected in Settings.</small>
+            </>
           ) : (
             <button className="link" onClick={() => view('settings')}>
               Google connection settings
@@ -1454,6 +2158,37 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             </small>
           </>
         )}
+        {i.kind === 'task' && i.status === 'open' && (
+          <div className="facts stack">
+            <b>kalNahi call</b>
+            <Field label="Task date" type="date" value={i.date} update={(date) => update(i.id, { date, due: date })} />
+            <Field label="Task time" type="time" value={i.time} update={(time) => update(i.id, { time })} />
+            <label className="inline">
+              <input
+                type="checkbox"
+                checked={!!i.ring && !!i.date && !!i.time}
+                disabled={!i.date || !i.time}
+                onChange={(event) => update(i.id, { ring: event.target.checked })}
+              />
+              Call me if I miss this
+            </label>
+            <small>
+              {i.date && i.time
+                ? 'You get a reminder at this time. If you do not respond, kalNahi rings in this tab ' +
+                  (cfg.ringAfter ?? 5) +
+                  ' minutes later and you can talk with the AI. Keep kalNahi open.'
+                : 'Add a date and a time to this task to get a call.'}
+            </small>
+            {bell.ringPhase(i, ringNow, cfg.ringAfter) === 'missed' && <span className="noanswer">No answer</span>}
+            {(i.rings || []).map((r) => (
+              <small key={r.at}>
+                {new Date(r.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}
+                {' · '}
+                {{ answered: 'Answered', declined: 'Declined', missed: 'No answer' }[r.result]}
+              </small>
+            ))}
+          </div>
+        )}
         {(i.kind === 'task' || i.status === 'sent' || (i.kind === 'service' && i.status === 'booked')) && (
           <button
             className="secondary"
@@ -1480,6 +2215,10 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     <>
       <header>
         <div className="header">
+          <button className="icon burger" aria-label="Open menu" onClick={() => view('menu')}>
+            <Menu />
+            {(decision > 0 || draft) && <span className="dot" />}
+          </button>
           <button aria-label="kalNahi home" onClick={() => go('Today')}>
             <Brand />
           </button>
@@ -1513,7 +2252,75 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         </div>
       </header>
       <main>
+        {reminding.map((i) => (
+          <div className="ringbar" role="alert" key={i.id}>
+            <div>
+              <strong>{i.title}</strong>
+              <small>Planned for {clock(i.time)}. kalNahi will call you if you do not respond.</small>
+            </div>
+            <div className="actions">
+              <button className="secondary" onClick={() => update(i.id, { status: 'done', due: '' }, 'Marked complete.')}>
+                Done
+              </button>
+              <button className="secondary" onClick={() => update(i.id, bell.snoozed(i, Date.now()))}>
+                Snooze 10 min
+              </button>
+              <button
+                className="bluebtn"
+                onClick={() => {
+                  update(i.id, bell.acknowledged(i));
+                  details(i);
+                }}
+              >
+                Open
+              </button>
+            </div>
+          </div>
+        ))}
         {!panel && alerts}
+        {!panel &&
+          sendNow.map((i) => {
+            const wa = i.kind === 'whatsapp' ? whatsappUrl(i.recipient, i.details) : undefined;
+            return (
+              <div className="info status sendnow" role="alert" key={i.id}>
+                <Send className="i" />
+                <div>
+                  <b>Time to send: {i.title}</b>
+                  <small>
+                    {clock(i.time)} · {(i.kind === 'instagram' && i.recipient ? '@' : '') + (i.recipient || 'no recipient yet')}
+                  </small>
+                </div>
+                {wa ? (
+                  <a
+                    className="bluebtn"
+                    href={wa}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() => details(i)}
+                  >
+                    Send on WhatsApp
+                  </a>
+                ) : i.kind === 'instagram' ? (
+                  <button className="bluebtn" onClick={() => sendReel(i)}>
+                    Copy link and open Instagram
+                  </button>
+                ) : (
+                  <button className="bluebtn" onClick={() => details(i)}>
+                    Review and send
+                  </button>
+                )}
+                <button
+                  className="secondary"
+                  onClick={() => {
+                    snoozed.current.add(i.id);
+                    redraw((n) => n + 1);
+                  }}
+                >
+                  Later
+                </button>
+              </div>
+            );
+          })}
         {page === 'Today' && due.length > 0 && (
           <div className="info status" role="status">
             {due.length === 1 ? 'One follow-up is due.' : due.length + ' follow-ups are due.'}{' '}
@@ -1534,7 +2341,9 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             ? tasksView()
             : page === 'Chat'
               ? chatView()
-              : calendarView()}
+              : page === 'Patterns'
+                ? patternsView()
+                : calendarView()}
       </main>
       <footer className="between">
         <span>
@@ -1544,10 +2353,25 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           Settings
         </button>
       </footer>
+      {talking && talkItem && (
+        <Talk
+          key={talking.id}
+          item={talkItem}
+          items={items}
+          cfg={cfg}
+          sample={(sampleKey && localStorage.getItem(sampleKey)) || undefined}
+          start={talking.start}
+          onReply={talkReplied}
+          onEnd={talkEnded}
+          onDone={() => update(talking.id, { status: 'done', due: '' }, 'Marked complete.')}
+        />
+      )}
       {panel && (
-        <Modal title={titles[panel]} onClose={close} voice={panel === 'voice'}>
+        <Modal title={titles[panel]} onClose={close} voice={panel === 'voice'} side={panel === 'menu'}>
           {alerts}
           {panel === 'settings' && settings()}
+          {panel === 'menu' && menu()}
+          {panel === 'contacts' && contactsPanel()}
           {panel === 'calls' && <Calls review={callReview} />}
           {panel === 'review' && draft && review(draft)}
           {panel === 'voice' && (
@@ -1566,21 +2390,33 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           {panel === 'document' && documentPanel()}
           {panel === 'edit' && chosen && (
             <div className="stack">
-              {(editing.kind === 'email' || editing.kind === 'whatsapp') && (
-                <RecipientField kind={editing.kind} value={editing.recipient} update={(recipient) => edit({ ...editing, recipient })} />
+              {isMessage(editing.kind) && (
+                <RecipientField
+                  kind={editing.kind}
+                  value={editing.recipient}
+                  update={(recipient) => edit({ ...editing, recipient })}
+                  name={recipientName(editing, cfg.name)}
+                  title={editing.title}
+                  suggestions={contacts[editing.kind]}
+                />
               )}
               <Field
                 label={editing.kind === 'email' ? 'Subject' : 'Title'}
                 value={editing.title}
                 update={(title) => edit({ ...editing, title })}
               />
-              <Field
-                type="textarea"
-                label="Message"
-                value={editing.details}
-                max={1600}
-                update={(details) => edit({ ...editing, details })}
-              />
+              {editing.kind === 'instagram' ? (
+                <ReelFields details={editing.details} update={(details) => edit({ ...editing, details })} />
+              ) : (
+                <Field
+                  type="textarea"
+                  label="Message"
+                  value={editing.details}
+                  max={1600}
+                  update={(details) => edit({ ...editing, details })}
+                />
+              )}
+              {isMessage(editing.kind) && <SendTime item={editing} change={(v) => edit({ ...editing, ...v })} />}
               <button
                 className="primary"
                 onClick={() => {
@@ -1589,7 +2425,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
                     problem(err);
                     return;
                   }
-                  update(chosen.id, editing);
+                  update(chosen.id, { ...editing, due: editing.date && editing.time ? editing.date : '' });
+                  snoozed.current.delete(chosen.id);
                   view('detail');
                 }}
               >

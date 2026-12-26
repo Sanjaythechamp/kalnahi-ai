@@ -15,7 +15,7 @@ import {
 import { snapshot } from '../lib/cloud.ts';
 import { provider } from '../lib/provider.ts';
 import { reason, transcribe, synthesize, startExtract, pollExtract } from '../lib/sarvam.ts';
-import { encodeMail, free, publishEvent, sendEmail } from '../lib/google.ts';
+import { encodeMail, free, publishEvent, sendEmail, findReply, replyText } from '../lib/google.ts';
 
 const tomorrow = addDays(dayIST(), 1);
 test('email and WhatsApp drafts retain their own recipient and dictated message', () => {
@@ -315,4 +315,173 @@ test('Google contracts with stubbed fetch, block conflicting Google event and ma
   busy = false;
   assert.equal((await publishEvent(account, event, 'sample')).id, 'event');
   assert.equal((await sendEmail(account, email)).id, 'sent');
+});
+test('a Hinglish request with a window, a stated meeting and a follow-up becomes three actions', async () => {
+  const { preferredWindow, outsideWindow } = await import('../lib/core.ts');
+  const p = localPlan(
+    'Saturday ko 10 se 1 ke beech RO service book karo. 11 baje client meeting hai. AMC mein visit free hai, koi charge approve mat karna. Priya ke liye follow-up email bhi draft karo.',
+    '2026-12-25',
+  );
+  assert.deepEqual(
+    p.actions.map((a) => a.kind),
+    ['service', 'event', 'email'],
+  );
+  const [service, meeting, mail] = p.actions;
+  assert.match(service.details, /charge approve mat karna/);
+  assert.doesNotMatch(service.details, /client meeting/);
+  assert.deepEqual([meeting.title, meeting.date, meeting.time], ['Client meeting', '2026-12-26', '11:00']);
+  assert.match(mail.details, /^Hi Priya,/);
+  const wanted = preferredWindow(service.details, '2026-12-25');
+  assert.equal(wanted?.label, 'Sat, 26 Dec · 10:00 AM – 1:00 PM');
+  const visit = { date: '2026-12-26', time: '12:00', minutes: 60 };
+  assert.equal(outsideWindow(visit, wanted), false);
+  assert.equal(outsideWindow({ ...visit, time: '15:00' }, wanted), true);
+  assert.equal(outsideWindow({ ...visit, date: '2026-12-27' }, wanted), true);
+  assert.equal(preferredWindow('Book service 10 to 1'), undefined);
+  assert.equal(outsideWindow(visit, undefined), false);
+});
+
+test('reply lookup reads only the sent thread, drops quoted text and ignores our own message', async (t) => {
+  const account = { token: 'fake', expires: Date.now() + 60000, sub: 'me@example.com' };
+  const b64 = (text: string) => Buffer.from(text).toString('base64url');
+  const mail = (id: string, at: number, from: string, labels: string[], body: string) => ({
+    id,
+    internalDate: String(at),
+    labelIds: labels,
+    snippet: 'snippet &amp; more',
+    payload: {
+      headers: [{ name: 'From', value: from }],
+      mimeType: 'multipart/alternative',
+      parts: [
+        { mimeType: 'text/html', body: { data: b64('<p>html</p>') } },
+        { mimeType: 'text/plain', body: { data: b64(body) } },
+      ],
+    },
+  });
+  let messages = [mail('sent1', 100, 'Me <me@example.com>', ['SENT'], 'Can we meet at 10?')];
+  const asked: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    asked.push(new URL(url).pathname);
+    assert.equal(options.method, undefined);
+    if (url.includes('/messages/sent1')) return Response.json({ id: 'sent1', threadId: 'thread1', internalDate: '100' });
+    if (url.includes('/threads/thread1')) return Response.json({ messages });
+    return new Response(null, { status: 404 });
+  });
+  assert.equal(await findReply(account, 'sent1'), null);
+  messages = [
+    ...messages,
+    mail('draft', 150, 'Me <me@example.com>', ['DRAFT'], 'unsent'),
+    mail(
+      'r1',
+      200,
+      'Priya <priya@example.com>',
+      ['INBOX'],
+      'Yes, 10 works.\r\n\r\nOn Sat, 26 Dec 2026 at 09:00, Me <me@example.com> wrote:\r\n> Can we meet at 10?',
+    ),
+  ];
+  const reply = await findReply(account, 'sent1');
+  assert.deepEqual(reply, { from: 'Priya <priya@example.com>', text: 'Yes, 10 works.', at: 200, count: 1 });
+  assert.deepEqual([...new Set(asked)], ['/gmail/v1/users/me/messages/sent1', '/gmail/v1/users/me/threads/thread1']);
+  await assert.rejects(findReply(account, '../threads/x'), /Invalid/);
+  await assert.rejects(findReply(account, 'missing'), /no longer/);
+  assert.equal(replyText('Thanks\n\n-----Original Message-----\nold'), 'Thanks');
+  assert.equal(replyText('On time, as agreed.'), 'On time, as agreed.');
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 403 }));
+  await assert.rejects(findReply(account, 'sent1'), /reconnect Google/);
+});
+
+test('recipient field names the person only when the draft makes it clear', async () => {
+  const { recipientName } = await import('../lib/core.ts');
+  const of = (title: string, details: string, me = 'Sanjay') => recipientName({ title, details }, me);
+  assert.equal(of('Meeting follow-up', 'Hi Priya,\n\nAny update?'), 'Priya');
+  assert.equal(of('Late arrival update to Rahul', 'Main late aaunga.'), 'Rahul');
+  assert.equal(of('Rahul ko late aane ka message', 'Main late aaunga.'), 'Rahul');
+  assert.equal(of('Meeting request', 'Hi,\n\nPlease let me know if this works.'), '');
+  assert.equal(of('Note', 'Hello team,\nUpdate attached.'), '');
+  assert.equal(of('Note to self', 'Hi Sanjay,\nRemember this.'), '');
+  assert.equal(of('Reply to email', 'Thanks for the note.'), '');
+});
+
+test('saved contacts fill a missing recipient only when exactly one person fits, and timed drafts become due', async () => {
+  const { contactPhone, contactsIn, fillRecipients, sendDue, validate: check } = await import('../lib/core.ts');
+  assert.equal(contactPhone('98765 43210'), '+919876543210');
+  assert.equal(contactPhone('+1 (202) 555-0147'), '+12025550147');
+  assert.equal(contactPhone('12345'), '');
+  const people = [
+    { id: '1', name: 'Rahul Sharma', phone: '+919876543210', email: '' },
+    { id: '2', name: 'Rohan', phone: '+919811111111', email: 'rohan@example.com' },
+    { id: '3', name: 'Priya', phone: '', email: 'priya@example.com' },
+  ];
+  assert.deepEqual(contactsIn('Send message to rahul at 5', people).map((c) => c.id), ['1']);
+  assert.deepEqual(contactsIn('Rahulji ko bolo', people), []);
+  assert.deepEqual(contactsIn('रोहन', people), []);
+  const wa = { ...empty('whatsapp'), title: 'Message to Rahul', details: 'Main late aaunga', date: '2026-12-26', time: '17:00' };
+  const [a] = fillRecipients([wa], people, 'send message to rahul at 5 pm');
+  assert.equal(a.recipient, '+919876543210');
+  // Named only in the request, with a single message in the plan.
+  assert.equal(fillRecipients([{ ...wa, title: 'Running late' }], people, 'rohan ko message bhejo')[0].recipient, '+919811111111');
+  // Two people fit, or the person has no number: leave it for the user.
+  assert.equal(fillRecipients([{ ...wa, title: 'Message to Rahul and Rohan' }], people)[0].recipient, '');
+  assert.equal(fillRecipients([{ ...wa, title: 'Message to Priya' }], people)[0].recipient, '');
+  assert.equal(fillRecipients([{ ...empty('email'), title: 'Email to Priya', details: 'Hi' }], people)[0].recipient, 'priya@example.com');
+  // Never overwrite what the user or planner already supplied.
+  assert.equal(fillRecipients([{ ...wa, recipient: '+12025550147' }], people)[0].recipient, '+12025550147');
+  const item = { ...a, id: 'x', status: 'draft' as const };
+  const at = Date.parse('2026-12-26T17:00:00+05:30');
+  assert.equal(sendDue(item, at - 1000), false);
+  assert.equal(sendDue(item, at), true);
+  assert.equal(sendDue({ ...item, status: 'sent' }, at), false);
+  assert.equal(sendDue({ ...item, time: '' }, at), false);
+  assert.match(check([{ ...a, time: '' }], []), /both a date and a time/);
+  assert.equal(check([a], []), '');
+  assert.ok(
+    snapshot.safeParse({
+      items: [],
+      cfg: { name: 'Test', language: 'English', dark: false },
+      chat: [],
+      contacts: [{ id: crypto.randomUUID(), name: 'Rahul', phone: '+919876543210', email: '' }],
+    }).success,
+  );
+});
+
+test('Instagram reels: only real links and typed handles are kept, contacts fill the username', async (t) => {
+  const core = await import('../lib/core.ts');
+  const link = 'https://www.instagram.com/reel/Cabc_123-x/?igsh=abc';
+  assert.equal(core.reelLink('dekh ' + link + ' mast hai'), link);
+  assert.equal(core.reelLink('https://www.instagram.com/someone/reel/Cabc123/'), 'https://www.instagram.com/someone/reel/Cabc123/');
+  assert.equal(core.reelLink('https://evil.example/reel/Cabc123'), '');
+  assert.equal(core.reelLink('https://www.instagram.com/rahul.sharma/'), '');
+  assert.equal(core.instagramUser('@Rahul.Sharma_1'), 'rahul.sharma_1');
+  assert.equal(core.instagramUser('https://instagram.com/rahul.sharma/'), 'rahul.sharma');
+  assert.equal(core.instagramUser('rahul sharma'), '');
+  assert.equal(core.instagramUrl('@rahul.sharma'), 'https://ig.me/m/rahul.sharma');
+  assert.equal(core.instagramUrl('not a user!'), undefined);
+  assert.deepEqual(core.reelParts(core.reelDetails(link, 'Ye dekh')), { link, note: 'Ye dekh' });
+  assert.deepEqual(core.reelParts('just a note'), { link: '', note: 'just a note' });
+  const reel = { ...empty('instagram'), title: 'Reel for Rahul', recipient: 'rahul.sharma', details: link };
+  assert.equal(core.validate([reel], []), '');
+  assert.match(core.validate([{ ...reel, details: 'no link' }], []), /reel link/);
+  assert.match(core.validate([{ ...reel, recipient: '' }], []), /Instagram username/);
+  assert.match(core.reviewCopy([{ ...reel, details: '' }], 'English'), /reel link/);
+  const people = [{ id: '1', name: 'Rahul', phone: '+919876543210', email: '', instagram: 'rahul.sharma' }];
+  assert.equal(core.fillRecipients([{ ...reel, recipient: '' }], people)[0].recipient, 'rahul.sharma');
+  const due = { ...reel, id: 'x', status: 'draft' as const, date: '2026-12-26', time: '18:00' };
+  assert.equal(core.sendDue(due, Date.parse('2026-12-26T18:00:00+05:30')), true);
+
+  // The planner's own handle and link are discarded unless the user typed them.
+  const answer = (actions: object[]) =>
+    t.mock.method(globalThis, 'fetch', async () =>
+      Response.json({ choices: [{ message: { content: JSON.stringify({ reply: 'ok', actions }) } }] }),
+    );
+  const invented = { ...empty('instagram'), title: 'Reel for Rahul', recipient: 'rahul_guess', details: 'https://www.instagram.com/reel/INVENTED/\nYe dekh', date: '2026-12-26', time: '18:00' };
+  const cfg = { name: 'Test', language: 'English' };
+  answer([invented]);
+  let p = await reason('stub', 'send this reel to Rahul at 6 pm', [], cfg);
+  assert.equal(p.actions[0].recipient, '');
+  assert.equal(p.actions[0].details, '');
+  assert.equal(p.actions[0].time, '18:00');
+  answer([{ ...invented, recipient: 'rahul.sharma' }]);
+  p = await reason('stub', 'send ' + link + ' to @rahul.sharma at 6 pm saying Ye dekh', [], cfg);
+  assert.equal(p.actions[0].recipient, 'rahul.sharma');
+  assert.equal(p.actions[0].details, link + '\nYe dekh');
 });

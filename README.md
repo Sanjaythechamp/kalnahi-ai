@@ -61,13 +61,21 @@ On **Today**, choose **Draft email**, enter the recipient and message, and revie
 3. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env.local` and restart the server.
 4. In **Settings** connect Google. Check the displayed account. Review a saved draft or local block individually to send or create it. Use an address you control when testing.
 
-The app requests identity, [Gmail send](https://developers.google.com/workspace/gmail/api/auth/scopes), [calendar free/busy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) and [owned calendar event access](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert). The app does not read incoming Gmail or copy all Google events. When connected, availability is checked before accepting a visit and again before creating an event on Google Calendar. Local blocks and .ics exports work independently. If a write is uncertain, check the account manually before making another request.
+The app requests identity, [Gmail send](https://developers.google.com/workspace/gmail/api/auth/scopes), [calendar free/busy](https://developers.google.com/workspace/calendar/api/v3/reference/freebusy/query) and [owned calendar event access](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert). It also requests Gmail read access, used only when you press **Check for reply** on an email sent from kalNahi. The server looks up that one thread from its own send receipt and shows the latest reply on the task. It does not scan the inbox or copy all Google events. When connected, availability is checked before accepting a visit and again before creating an event on Google Calendar. Local blocks and .ics exports work independently. If a write is uncertain, check the account manually before making another request.
 
 ## WhatsApp and missed calls
 
 On **Today**, select **Draft WhatsApp**. Enter the full phone number with its country code and the message, then approve the draft. **Open in WhatsApp** opens that conversation with the text filled in. Press **Send** inside WhatsApp. Back in kalNahi, you can mark the message as sent yourself. You can also start from Chat with a request such as “WhatsApp +1 202-555-0142 saying I'll call at six.” Use a number you control for a real test.
 
 Select **Check missed calls** or ask “Any missed calls?” in Chat. Choose a supported call-history export from your phone to review outstanding callbacks. The list reflects the selected file. A newer export is needed to see later calls. Review stays in the open workspace session. Use the call link to open your dialer and decide when to call.
+
+## kalNahi calls
+
+Open a task, set its date and time, and turn on **Call me if I miss this**. At that time kalNahi shows a reminder with **Done**, **Snooze 10 min** and **Open**. If you do not respond, kalNahi rings in the open tab after the wait set in **Settings → kalNahi calls** (5 minutes by default). It rings for 30 seconds, tries once more 10 minutes later, then marks the task **No answer**.
+
+Answer to talk with the AI by voice. It has no script: it opens the call itself and follows what you say. In a call it can mark a task done, move it, add new tasks and tell you what else is on your list. Emails, WhatsApp messages, calendar blocks and service requests become drafts in the review list and wait for your approval. Nothing is sent or booked from a call.
+
+A call needs Sarvam connected and microphone permission. The browser version only rings while a kalNahi tab is open. During a call the titles, dates and statuses of your items are sent to Sarvam so the AI can answer questions about your day. Contacts, recipients and message text are not.
 
 ## Persistence and boundaries
 

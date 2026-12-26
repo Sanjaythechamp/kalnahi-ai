@@ -1487,3 +1487,815 @@ summary {
     max-width: 66%;
   }
 }
+
+.planhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.plansum {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.plansum > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.plansum small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.plansum b {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.plansum em {
+  font-style: normal;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.plansum > .lucide {
+  flex-shrink: 0;
+  width: 18px;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.plansum > .lucide.turn {
+  transform: rotate(180deg);
+}
+.plan.needs {
+  border-color: var(--orange);
+}
+.plan.needs .plansum em {
+  color: var(--orange);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .plansum > .lucide {
+    transition: none;
+  }
+}
+
+/* Home: one centered place to speak or type a request. */
+.hero.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 44px 5% 34px;
+}
+.hero.center .orb {
+  position: static;
+  translate: none;
+  width: 128px;
+  flex: none;
+  margin-bottom: 18px;
+  cursor: pointer;
+  transition: scale 0.2s ease;
+}
+.hero.center .orb:hover {
+  scale: 1.05;
+}
+.hero.center .eyebrow {
+  justify-content: center;
+}
+.hero.center h1 {
+  margin: 10px 0 4px;
+  width: 100%;
+  text-align: center;
+}
+.hero.center h1 span {
+  display: inline;
+}
+.hero.center .status {
+  text-wrap: balance;
+}
+.hero.center .ask {
+  font-size: 19px;
+  margin: 0;
+}
+.hero.center .compose {
+  width: min(100%, 720px);
+  margin-top: 26px;
+  padding: 11px 11px 11px 13px;
+  border-radius: 30px;
+  box-shadow:
+    0 14px 44px #30367a1c,
+    0 2px 6px #2d4d7a0d;
+}
+.hero.center .compose:focus-within {
+  box-shadow:
+    0 0 0 3px #749dfe4f,
+    0 14px 44px #30367a1c;
+}
+.hero.center .compose input {
+  font-size: 17px;
+  padding: 12px 4px;
+  text-align: left;
+}
+.hero.center .compose .primary {
+  min-height: 48px;
+  border-radius: 22px;
+  padding-inline: 18px;
+}
+.hero.center .actions {
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 18px;
+  width: min(100%, 720px);
+}
+.hero.center .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--bar);
+}
+.hero.center .chip .i {
+  color: var(--blue);
+}
+.hero.center .status {
+  margin: 20px 0 0;
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .hero.center {
+    padding: 28px 16px 24px;
+  }
+  .hero.center .orb {
+    width: 96px;
+    margin: 0 0 12px;
+  }
+  .hero.center .ask {
+    font-size: 16px;
+  }
+  .hero.center .compose {
+    width: 100%;
+    margin-top: 18px;
+    border-radius: 26px;
+  }
+  .hero.center .compose input {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero.center .orb {
+    transition: none;
+  }
+}
+
+/* Home is only the request box. Everything else lives in the menu drawer. */
+.hero.center {
+  min-height: calc(100dvh - 190px);
+  justify-content: center;
+}
+.hero.center button.status {
+  color: var(--muted);
+  background: none;
+  padding: 6px 12px;
+  border-radius: 20px;
+}
+.hero.center button.status:hover {
+  background: var(--bar);
+  color: var(--ink);
+}
+.hero.center p.status {
+  margin-top: 2px;
+  font-size: 12px;
+}
+.burger {
+  position: relative;
+  flex: none;
+  margin-right: 6px;
+}
+.burger .dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #e5484d;
+  box-shadow: 0 0 0 2px var(--bar);
+}
+dialog.drawer {
+  margin: 0;
+  inset: 0 auto 0 0;
+  width: min(440px, 92vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0 26px 26px 0;
+  border-width: 0 1px 0 0;
+  padding: 22px;
+  animation: drawer 0.22s ease;
+}
+dialog.drawer section + section {
+  margin-top: 6px;
+}
+dialog.drawer .title {
+  margin-bottom: 10px;
+}
+@keyframes drawer {
+  from {
+    translate: -40px 0;
+    opacity: 0;
+  }
+}
+@media (max-width: 760px) {
+  .hero.center {
+    min-height: calc(100dvh - 210px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.drawer {
+    animation: none;
+  }
+}
+.burger + button {
+  margin-right: auto;
+}
+
+/* Home states the job plainly: create a task by voice or by typing. */
+.hero.center .ask {
+  max-width: 560px;
+  font-size: 17px;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.hero.center .modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: min(100%, 720px);
+  margin-top: 26px;
+}
+.hero.center .mode {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--bar);
+  text-align: left;
+  transition:
+    translate 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.hero.center .mode:hover {
+  translate: 0 -2px;
+  box-shadow: 0 10px 30px #30367a24;
+}
+.hero.center .mode .i {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 11px;
+  border-radius: 14px;
+  background: var(--bluebg);
+  color: var(--blue);
+}
+.hero.center .mode.voice {
+  background: #2663e8;
+  border-color: #2663e8;
+  color: #fff;
+}
+.hero.center .mode.voice .i {
+  background: #ffffff26;
+  color: #fff;
+}
+.hero.center .mode span {
+  display: grid;
+  gap: 2px;
+}
+.hero.center .mode b {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+.hero.center .mode small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.hero.center .mode.voice small {
+  color: #ffffffc7;
+}
+.hero.center .compose {
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .hero.center .ask {
+    font-size: 15px;
+  }
+  .hero.center .modes {
+    grid-template-columns: 1fr;
+    gap: 9px;
+    margin-top: 18px;
+  }
+  .hero.center .mode {
+    padding: 13px 15px;
+  }
+  .hero.center .compose {
+    margin-top: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero.center .mode {
+    transition: none;
+  }
+}
+
+/* Home: jump straight to pending or completed tasks. */
+.hero.center .checks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  width: min(100%, 720px);
+  margin-top: 22px;
+}
+.hero.center .check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: var(--bar);
+  text-align: left;
+  transition: translate 0.15s ease;
+}
+.hero.center .check:hover {
+  translate: 0 -2px;
+}
+.hero.center .check .i {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  border-radius: 13px;
+  background: var(--orangebg);
+  color: var(--orange);
+}
+.hero.center .check.done .i {
+  background: var(--mintbg);
+  color: var(--mint);
+}
+.hero.center .check span {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.hero.center .check b {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+.hero.center .check small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.hero.center .check strong {
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.hero.center p.status {
+  margin-top: 16px;
+}
+@media (max-width: 760px) {
+  .hero.center .checks {
+    grid-template-columns: 1fr;
+    gap: 9px;
+    margin-top: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero.center .check {
+    transition: none;
+  }
+}
+
+/* Recipient fields say whose address is needed and offer ones used before. */
+.field .hint {
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: -6px;
+}
+.suggest small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.suggest .chip {
+  padding: 6px 11px;
+  font-size: 13px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Patterns: what the person's own task history shows. */
+.patterns .stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.patterns .stat {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.patterns .stat small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.patterns .stat strong {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.6px;
+  line-height: 1.15;
+}
+.patterns .stat strong span {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.meter {
+  height: 8px;
+  border-radius: 8px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 8px;
+  background: var(--blue);
+}
+.patterns .noticed {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 10px;
+  line-height: 1.5;
+}
+.patterns .recovery {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 16px;
+  border-color: var(--orange);
+}
+.patterns .recovery > .inline > .i {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 10px;
+  border-radius: 13px;
+  background: var(--orangebg);
+  color: var(--orange);
+}
+.patterns .recovery small {
+  color: var(--muted);
+}
+.patterns .kindrow {
+  display: grid;
+  grid-template-columns: 150px 1fr 64px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.patterns .kindrow small {
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .patterns .stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .patterns .kindrow {
+    grid-template-columns: 110px 1fr 54px;
+  }
+}
+.patterns .stat strong {
+  font-size: clamp(19px, 2vw, 24px);
+  white-space: nowrap;
+}
+
+/* Contacts and timed messages. */
+.formgrid.two {
+  grid-template-columns: 1fr 1fr;
+}
+.sendtime {
+  gap: 6px;
+}
+.sendtime .hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.contacts .person {
+  cursor: default;
+}
+.contacts .person .avatar {
+  flex: none;
+}
+.contacts .person > div {
+  flex: 1;
+  min-width: 0;
+}
+.contacts .person small {
+  overflow-wrap: anywhere;
+}
+.row .glyph {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  background: var(--bluebg);
+  color: var(--blue);
+}
+.sendnow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid var(--blue);
+}
+.sendnow > .i {
+  flex: none;
+  color: var(--blue);
+}
+.sendnow > div {
+  flex: 1;
+  min-width: 160px;
+  display: grid;
+  gap: 2px;
+}
+.sendnow small {
+  color: var(--muted);
+}
+.sendnow .bluebtn,
+.sendnow .secondary {
+  padding: 9px 14px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.contacts .person .avatar {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  font-weight: 650;
+  line-height: 1;
+}
+
+/* kalNahi call: the ringing screen and the conversation. */
+dialog.talk {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: max(28px, env(safe-area-inset-top)) 22px max(24px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  color: #fff;
+  background: linear-gradient(170deg, #2463de 0%, #1a2f7a 45%, #101116 100%);
+  overflow: hidden;
+}
+dialog.talk::backdrop {
+  background: #101116;
+}
+.talk h2 {
+  margin: 0;
+  font-size: 24px;
+  color: #fff;
+}
+.talk h2 small {
+  font-size: 14px;
+  font-weight: 500;
+  color: #fff;
+  opacity: 0.75;
+  margin-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.talk-label {
+  margin: 10px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.talk-about {
+  margin: 0;
+  font-size: 16px;
+  max-width: 34ch;
+  overflow-wrap: anywhere;
+}
+.talk-when {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.7;
+}
+.talk-face {
+  width: 112px;
+  height: 112px;
+  flex: none;
+  margin: 34px 0 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 34px;
+  font-weight: 700;
+  background: #ffffff26;
+  border: 2px solid #ffffff55;
+  box-shadow:
+    0 0 0 14px #ffffff12,
+    0 0 0 30px #ffffff0a;
+}
+.talk-face.talk-small {
+  width: 60px;
+  height: 60px;
+  margin: 0 0 8px;
+  font-size: 20px;
+  box-shadow: 0 0 0 8px #ffffff12;
+}
+.talk-pulse {
+  animation: talk-pulse 1.6s ease-in-out infinite;
+}
+@keyframes talk-pulse {
+  50% {
+    box-shadow:
+      0 0 0 22px #ffffff1a,
+      0 0 0 44px #ffffff0d;
+  }
+}
+.talk-feed {
+  flex: 1;
+  min-height: 0;
+  width: min(100%, 520px);
+  margin-top: 10px;
+  overflow-y: auto;
+  /* The feed follows the newest message by itself, so the scrollbar is hidden. */
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.talk-feed::-webkit-scrollbar {
+  display: none;
+}
+.talk-feed p {
+  margin: 0;
+  max-width: 86%;
+  padding: 9px 13px;
+  border-radius: 16px;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.talk-ai {
+  align-self: flex-start;
+  background: #ffffff24;
+}
+.talk-me {
+  align-self: flex-end;
+  background: #fff;
+  color: #181a22;
+}
+.talk-status {
+  margin: 6px 0 0;
+  font-size: 13px;
+  opacity: 0.8;
+}
+.talk-hearing::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: #5fe0a8;
+  animation: talk-blink 1s ease-in-out infinite;
+}
+@keyframes talk-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.talk-keys {
+  margin-top: auto;
+  padding-top: 14px;
+  width: min(100%, 420px);
+  display: flex;
+  justify-content: space-around;
+  align-items: flex-start;
+}
+.talk .talk-key {
+  all: unset;
+  cursor: pointer;
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+  min-width: 84px;
+  font-size: 13px;
+  color: #fff;
+}
+.talk .talk-key span {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  background: #ffffff2b;
+}
+.talk .talk-key svg {
+  width: 26px;
+  height: 26px;
+}
+.talk .talk-key.talk-red span {
+  background: #e5484d;
+}
+.talk .talk-key.talk-green span {
+  background: #1fa971;
+}
+.talk .talk-key:focus-visible span {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+.talk .talk-key[aria-pressed='true'] span {
+  background: #fff;
+  color: #1a2f7a;
+}
+@media (prefers-reduced-motion: reduce) {
+  .talk-pulse,
+  .talk-hearing::before {
+    animation: none;
+  }
+}
+/* A reminder for a task that will ring if it is ignored. */
+.ringbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--bluebg);
+  color: var(--ink);
+}
+.ringbar strong {
+  display: block;
+}
+.ringbar small {
+  color: var(--muted);
+}
+.noanswer {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--orangebg);
+  color: var(--orange);
+}

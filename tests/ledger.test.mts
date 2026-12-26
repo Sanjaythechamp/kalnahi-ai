@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { empty } from '../lib/core.ts';
-import { approvedWrite } from '../lib/ledger.ts';
+import { approvedWrite, sentReceipt } from '../lib/ledger.ts';
 import { DisplayError } from '../lib/sarvam.ts';
 import { workspace, snapshot } from '../lib/cloud.ts';
 
@@ -19,6 +19,9 @@ test('durable action receipts, changed recipients, rejected and ambiguous attemp
   const write = (action = email) => approvedWrite(undefined, 'demo', id, action, send, root);
   assert.deepEqual(await write(), { receipt: '1' });
   assert.deepEqual(await write(), { receipt: '1' });
+  assert.equal(await sentReceipt(undefined, id, root), '1');
+  await assert.rejects(sentReceipt(undefined, randomUUID(), root), /No sent email/);
+  await assert.rejects(sentReceipt(undefined, '../x', root));
   await assert.rejects(write({ ...email, recipient: 'different@example.com' }), /changed/);
   const next = randomUUID();
   const retry = (cb: () => Promise<{ id: string }>) =>

@@ -77,3 +77,51 @@ test('polling and review reminders respect expiry and task state', () => {
   assert.equal(followUps([item], '2026-12-24').length, 1);
   assert.equal(followUps([item, { ...item, status: 'done' }], '2026-12-25').length, 1);
 });
+
+test('patterns: best window, postponement, recovery plan and numbers-only facts', async () => {
+  const { patterns, patternFacts, recoveryDates, localSummary, hourLabel } = await import('../lib/patterns.ts');
+  const { empty, dayIST, addDays } = await import('../lib/core.ts');
+  const now = Date.parse('2026-12-26T12:00:00+05:30');
+  const today = dayIST(now);
+  const at = (day: string, time: string) => Date.parse(day + 'T' + time + ':00+05:30');
+  let n = 0;
+  const item = (patch: object) => ({ ...empty('task'), id: 'id' + ++n, title: 'Private title ' + n, status: 'open', ...patch });
+  const y = addDays(today, -1);
+  const items = [
+    item({ status: 'done', made: at(y, '09:00'), finished: at(y, '20:15') }),
+    item({ status: 'done', made: at(y, '10:00'), finished: at(y, '21:40') }),
+    item({ status: 'done', made: at(addDays(today, -2), '10:00'), finished: at(today, '09:05') }),
+    item({ status: 'done' }),
+    item({ due: addDays(today, -3), moved: 2 }),
+    item({ due: y }),
+    item({ due: y, moved: 1 }),
+    item({ due: addDays(today, 2) }),
+    item({ kind: 'email', status: 'draft' }),
+    item({ kind: 'email', status: 'sent' }),
+  ] as never[];
+  const p = patterns(items, now);
+  assert.equal(p.total, 10);
+  assert.equal(p.done, 4);
+  assert.equal(p.rate, 40);
+  assert.equal(p.timed, 3);
+  assert.deepEqual(p.window, { from: 20, count: 2 });
+  assert.equal(hourLabel(20) + '-' + hourLabel(22) + '-' + hourLabel(0) + '-' + hourLabel(12), '8 PM-10 PM-12 AM-12 PM');
+  assert.equal(p.sameDay, 2);
+  assert.equal(p.postponed, 2);
+  assert.equal(p.repeat, 1);
+  assert.equal(p.streak, 2);
+  assert.equal(p.missed.length, 3);
+  assert.deepEqual(p.focus.map((i) => i.id), ['id5', 'id7']);
+  assert.deepEqual(p.later.map((i) => i.id), ['id6']);
+  assert.ok(p.insights.some((line) => /between 8 PM and 10 PM/.test(line)));
+  assert.ok(p.insights.some((line) => /more than once/.test(line)));
+  assert.ok(p.insights.some((line) => /tasks more consistently \(50%\) than emails \(0%\)/.test(line)));
+  assert.deepEqual(recoveryDates(p, now), { id5: today, id7: today, id6: addDays(today, 1) });
+  const facts = JSON.stringify(patternFacts(p));
+  assert.doesNotMatch(facts, /Private title|id5/);
+  assert.match(localSummary(p), /4 of 10/);
+  const empty0 = patterns([], now);
+  assert.equal(empty0.rate, 0);
+  assert.deepEqual(empty0.insights, []);
+  assert.match(localSummary(empty0), /few more tasks/);
+});

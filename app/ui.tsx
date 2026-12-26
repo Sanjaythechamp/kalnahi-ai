@@ -41,7 +41,7 @@ function orb(id: string) {
 }
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { X, ChevronRight, Check, Mail, Calendar, ListChecks, Droplet, MessageCircle } from 'lucide-react';
+import { X, ChevronRight, Check, Mail, Calendar, ListChecks, Droplet, MessageCircle, Clapperboard } from 'lucide-react';
 import {
   pretty,
   clock,
@@ -53,6 +53,7 @@ import {
   type Item,
   labels,
 } from '../lib/core';
+import { canRing, ringPhase } from '../lib/ring';
 export function Brand() {
   return (
     <span className="brand">
@@ -84,12 +85,14 @@ export function Modal({
   children,
   voice = false,
   live = false,
+  side = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   voice?: boolean;
   live?: boolean;
+  side?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -104,7 +107,7 @@ export function Modal({
     <dialog
       ref={ref}
       aria-label={title}
-      className={voice ? 'voice' + (live ? ' live' : '') : ''}
+      className={voice ? 'voice' + (live ? ' live' : '') : side ? 'drawer' : ''}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -127,11 +130,12 @@ export function Symbol({ kind, done = false }: { kind: Action['kind']; done?: bo
     service: <Droplet />,
     email: <Mail />,
     whatsapp: <MessageCircle />,
+    instagram: <Clapperboard />,
   };
   return (
     <span
       className={
-        'tone ' + (done ? 'green' : { task: 'green', event: 'rose', email: 'purple', service: '', whatsapp: 'green' }[kind])
+        'tone ' + (done ? 'green' : { task: 'green', event: 'rose', email: 'purple', service: '', whatsapp: 'green', instagram: 'rose' }[kind])
       }
     >
       {done ? <Check /> : shape[kind]}
@@ -151,10 +155,19 @@ export function summary(i: Item) {
       countered: 'Counteroffer sent',
       confirmed: 'Visit confirmed',
     }[i.service?.phase || 'pending'];
+  const when = i.date && i.time ? 'Send ' + pretty(i.date) + ' · ' + clock(i.time) + ' · ' : '';
   if (i.kind === 'email')
-    return i.status === 'sent' ? 'Sent · Waiting for a reply' : 'Draft · ' + i.recipient;
+    return i.status === 'sent' ? 'Sent · Waiting for a reply' : when + 'Draft · ' + i.recipient;
+  if (i.kind === 'instagram')
+    return i.status === 'sent' ? 'Instagram · Marked sent by you' : when + 'Reel for @' + i.recipient;
   if (i.kind === 'whatsapp')
-    return i.status === 'sent' ? 'WhatsApp · Marked sent by you' : 'WhatsApp draft · ' + i.recipient;
+    return i.status === 'sent' ? 'WhatsApp · Marked sent by you' : when + 'WhatsApp draft · ' + i.recipient;
+  // A task kalNahi will call about, or already called about without an answer.
+  if (canRing(i))
+    return (
+      (ringPhase(i, Date.now()) === 'missed' ? 'No answer · ' : '') +
+      pretty(i.date) + ' · ' + clock(i.time) + ' · kalNahi will call'
+    );
   return i.due ? 'Follow up ' + pretty(i.due) : labels[i.kind];
 }
 export function Rows({ items, open }: { items: Item[]; open: (i: Item) => void }) {
