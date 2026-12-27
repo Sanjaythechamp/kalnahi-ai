@@ -460,7 +460,9 @@ test('Instagram reels: only real links and typed handles are kept, contacts fill
   assert.deepEqual(core.reelParts('just a note'), { link: '', note: 'just a note' });
   const reel = { ...empty('instagram'), title: 'Reel for Rahul', recipient: 'rahul.sharma', details: link };
   assert.equal(core.validate([reel], []), '');
-  assert.match(core.validate([{ ...reel, details: 'no link' }], []), /reel link/);
+  // A message with no reel is enough. Nothing to send is not.
+  assert.equal(core.validate([{ ...reel, details: 'Kal milte hain' }], []), '');
+  assert.match(core.validate([{ ...reel, details: '' }], []), /reel link/);
   assert.match(core.validate([{ ...reel, recipient: '' }], []), /Instagram username/);
   assert.match(core.reviewCopy([{ ...reel, details: '' }], 'English'), /reel link/);
   const people = [{ id: '1', name: 'Rahul', phone: '+919876543210', email: '', instagram: 'rahul.sharma' }];
@@ -484,6 +486,13 @@ test('Instagram reels: only real links and typed handles are kept, contacts fill
   p = await reason('stub', 'send ' + link + ' to @rahul.sharma at 6 pm saying Ye dekh', [], cfg);
   assert.equal(p.actions[0].recipient, 'rahul.sharma');
   assert.equal(p.actions[0].details, link + '\nYe dekh');
+  // A plain message keeps its wording, and still drops a link the user never gave.
+  answer([{ ...invented, details: 'Main late ho jaunga' }]);
+  p = await reason('stub', 'tell @rahul.sharma on Instagram that I will be late', [], cfg);
+  assert.equal(p.actions[0].details, 'Main late ho jaunga');
+  answer([invented]);
+  p = await reason('stub', 'tell @rahul.sharma on Instagram that I will be late', [], cfg);
+  assert.equal(p.actions[0].details, 'Ye dekh');
 });
 
 test('a request that states its own time is recognised', async () => {

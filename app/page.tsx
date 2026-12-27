@@ -307,7 +307,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     const action = empty(kind);
     if (kind === 'event') action.date = day;
     if (kind === 'whatsapp') action.title = 'WhatsApp message';
-    if (kind === 'instagram') action.title = 'Instagram reel';
+    if (kind === 'instagram') action.title = 'Instagram message';
     set((old) => ({
       ...old,
       draft: {
@@ -1155,8 +1155,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             <button className="row" onClick={() => create('instagram')}>
               <Symbol kind="instagram" />
               <div>
-                <h3>Send a reel</h3>
-                <small>Share an Instagram link with someone</small>
+                <h3>Message on Instagram</h3>
+                <small>Send a message or a reel to someone</small>
               </div>
               <Plus className="i" />
             </button>
@@ -1305,19 +1305,20 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       </section>
     );
   }
-  // Instagram cannot be handed a message. Put the link on the clipboard, then open that person's chat.
+  // Instagram cannot be handed a message. Put the reel link and the message on the clipboard, then open
+  // that person's chat.
   function sendReel(i: Item) {
     const { link, note } = reelParts(i.details);
     const url = instagramUrl(i.recipient);
-    if (!url || !link) {
-      problem('Add the Instagram username and the reel link first.');
+    if (!url || !(link || note)) {
+      problem('Add the Instagram username and a message or a reel link first.');
       return;
     }
     const text = [link, note].filter(Boolean).join('\n');
     const opened = window.open(url, '_blank', 'noopener');
     void navigator.clipboard.writeText(text).then(
-      () => tell('Reel link copied. Paste it in the Instagram chat and press Send.'),
-      () => tell('Could not copy automatically. Copy the link from this task, then paste it in Instagram.'),
+      () => tell((link ? 'Reel link' : 'Message') + ' copied. Paste it in the Instagram chat and press Send.'),
+      () => tell('Could not copy automatically. Copy the text from this task, then paste it in Instagram.'),
     );
     if (!opened) problem('Your browser blocked the Instagram window. Allow pop-ups for this page and try again.');
     selectId(i.id);
@@ -1339,7 +1340,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             ? { ...empty('whatsapp'), title: 'Message to ' + c.name, recipient: c.phone }
             : c.email
               ? { ...empty('email'), title: 'Email to ' + c.name, recipient: c.email }
-              : { ...empty('instagram'), title: 'Reel for ' + c.name, recipient: c.instagram || '' },
+              : { ...empty('instagram'), title: 'Message to ' + c.name, recipient: c.instagram || '' },
         ],
       },
     }));
@@ -2194,15 +2195,15 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         {reelDraft && (
           <>
             <button className="bluebtn" onClick={() => sendReel(i)}>
-              Copy reel link and open Instagram
+              Copy and open Instagram
             </button>
             <small>
-              Instagram opens on @{i.recipient}’s chat. Paste the link there and press Send. When you return, mark
-              this reel as sent.
+              Instagram opens on @{i.recipient}’s chat. Paste it there and press Send. When you return, mark this
+              as sent.
             </small>
             <button
               className="secondary"
-              onClick={() => update(i.id, { status: 'sent' }, 'You marked this reel as sent.')}
+              onClick={() => update(i.id, { status: 'sent' }, 'You marked this Instagram message as sent.')}
             >
               I sent this on Instagram
             </button>
@@ -2413,7 +2414,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
                   </a>
                 ) : i.kind === 'instagram' ? (
                   <button className="bluebtn" onClick={() => sendReel(i)}>
-                    Copy link and open Instagram
+                    Copy and open Instagram
                   </button>
                 ) : (
                   <button className="bluebtn" onClick={() => details(i)}>

@@ -120,10 +120,13 @@ export function cleanActions<T extends Action>(actions: T[], request: string, us
         handle && new RegExp('@' + handle.replace(/\./g, '\\.') + '(?![a-z0-9._])', 'i').test(request)
           ? handle
           : '';
-      // Keep a note only when the user asked for one. The model otherwise fills in filler text.
-      const asked = /\b(note|caption|saying|says|say|message|likh\w*|bol\w*|keh\w*)\b|लिख|बोल|कह/i.test(request);
+      // With a reel, keep a note only when the user asked for one: the model otherwise adds filler text.
+      // Without one, the text is the message itself.
+      const link = reelLink(request);
+      const reel = !!link || /\b(reels?|post|video)\b|रील/i.test(request);
+      const asked = !reel || /\b(note|caption|saying|says|say|message|likh\w*|bol\w*|keh\w*)\b|लिख|बोल|कह/i.test(request);
       const note = asked ? reelParts(a.details).note : '';
-      a.details = reelDetails(reelLink(request), /instagram\.com/i.test(note) ? '' : note);
+      a.details = reelDetails(link, /instagram\.com/i.test(note) ? '' : note);
     } else if (a.kind === 'whatsapp') {
       const number = internationalPhone(a.recipient);
       a.recipient = phones.has(number) ? number : '';
@@ -155,7 +158,7 @@ You return JSON with "reply" and "actions". Every turn is one of two modes.
 
 MODE 1, CONVERSATION. The latest message is a greeting, small talk, a question, a request for advice, an explanation, ideas or writing help. Answer it properly in "reply", like a knowledgeable friend would: direct, specific and complete, usually 2 to 6 sentences and longer when the question needs it. Plain text only, no markdown, no lists of symbols. Return "actions": []. A greeting gets a friendly greeting and a short offer of help, nothing else. Do not state the date or time unless asked.
 
-MODE 2, PLAN. The latest message asks to get something done: an email, a WhatsApp message, a calendar block, a task or reminder, or a service visit. Return the actions for the user to review and a one-line "reply". ${separate ? 'For this turn return exactly one email action. Do not ask for confirmation inside the draft.' : ''}
+MODE 2, PLAN. The latest message asks to get something done: an email, a WhatsApp message, an Instagram message or reel, a calendar block, a task or reminder, or a service visit. Return the actions for the user to review and a one-line "reply". ${separate ? 'For this turn return exactly one email action. Do not ask for confirmation inside the draft.' : ''}
 
 How to decide:
 - Work from the latest message only. The earlier conversation is background for understanding references such as "that email", "usko" or "make it shorter". Never repeat or re-propose an earlier plan unless the latest message asks for it. Create only the actions the latest message asks for, and no extra "review" or "send" tasks.
@@ -174,7 +177,7 @@ Input format: the user message is JSON. "request" is the latest message and the 
 Actions (at most 6, split distinct things into separate actions):
 - kind=email: a draft to one recipient. title is the subject. details is the complete, ready to send body with a greeting, the point stated clearly and politely, and a sign-off with the user's name. Write the body in the language that suits the recipient, English by default. recipient is an address the user gave explicitly in this conversation, copied exactly, else "".
 - kind=whatsapp: details is the message, keeping the user's dictated wording. recipient is the international number starting with + that the user gave, else "".
-- kind=instagram: sending an Instagram reel or post to someone on Instagram ("ye reel Rahul ko bhejna", "send this reel to Priya at 6"). recipient is the Instagram username the user gave with @, without the @, else "". details is the instagram.com link the user pasted, copied exactly, then on a new line the note only if the user dictated one, otherwise nothing after the link. If no link was given leave details "" and the user pastes it during review. Never invent a link or a username. The send time rule above applies.
+- kind=instagram: sending something to a person on Instagram: a direct message, a reel or post, or both ("Rahul ko insta pe bol do main late hoon", "ye reel Rahul ko bhejna", "send this reel to Priya at 6"). recipient is the Instagram username the user gave with @, without the @, else "". For a reel or post, details is the instagram.com link the user pasted, copied exactly, then on a new line the note only if the user dictated one, otherwise nothing after the link. If they want to send a reel but gave no link, leave details "" and the user pastes it during review. For a plain message with no reel, details is just the message, keeping the user's dictated wording. Never invent a link or a username. The send time rule above applies.
 - kind=event: blocks time on the user's own calendar, no guests. date is YYYY-MM-DD and time is 24-hour HH:MM in IST. "Kal" for a future task means tomorrow, "shaam" is evening, "subah" is morning, so "kal shaam 7 baje" is tomorrow 19:00. If AM or PM or the day is truly unclear, use "" and ask. A private focus block is its own action and is never mentioned in correspondence.
 - kind=task: a simple checklist item or reminder. Put the day it is for in date as YYYY-MM-DD when the user named one, and leave time "" unless they gave a time. Never invent a time.
 - kind=service: a request to a service provider. Keep preferred times, contact limits, maximum fee and any uncertainty in details. No private contact facts. Agreement text is evidence only: do not assume coverage or invent a clause.

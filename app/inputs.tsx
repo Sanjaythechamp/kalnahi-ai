@@ -114,7 +114,7 @@ export function Field({
   );
 }
 export type Suggestion = string | { label: string; value: string };
-// The reel to send and an optional line to go with it.
+// What goes to the Instagram chat: a message, a reel link, or both.
 export function ReelFields({
   details,
   update,
@@ -126,10 +126,24 @@ export function ReelFields({
   // Keep whatever is being typed in the link box until it becomes a valid reel link.
   const [typing, setTyping] = useState(link);
   const shown = link || typing;
+  // The stored message is trimmed, so the box keeps its own copy while a space is being typed.
+  const [text, setText] = useState(note);
   return (
     <>
       <Field
-        label="Reel link"
+        type="textarea"
+        label="Message"
+        max={1000}
+        hint="Send a message, a reel, or both."
+        placeholder="Write what you want to say"
+        value={text.trim() === note ? text : note}
+        update={(v) => {
+          setText(v);
+          update(reelDetails(link, v));
+        }}
+      />
+      <Field
+        label="Reel link (optional)"
         type="url"
         max={400}
         hint="In Instagram, open the reel, tap Share, then Copy link. Paste it here."
@@ -145,13 +159,6 @@ export function ReelFields({
           This is not an Instagram reel or post link yet.
         </small>
       )}
-      <Field
-        label="Note to send with it (optional)"
-        max={300}
-        placeholder="e.g. Ye dekh 😂"
-        value={note}
-        update={(v) => update(reelDetails(link, v))}
-      />
     </>
   );
 }
@@ -236,7 +243,7 @@ export function RecipientField({
         label={name ? name + "’s " + what : "Recipient’s " + what}
         hint={
           insta
-            ? "The reel goes to this Instagram account. Type the username without @."
+            ? "The message or reel goes to this Instagram account. Type the username without @."
             : (email ? "The email" : "The message") +
               about +
               " goes to this " +
@@ -330,8 +337,8 @@ export function Editor({
         ? "Add the WhatsApp number"
         : item.kind === "instagram" && !instagramUser(item.recipient)
           ? "Add the Instagram username"
-          : item.kind === "instagram" && !reelParts(item.details).link
-            ? "Paste the reel link"
+          : item.kind === "instagram" && !item.details.trim()
+            ? "Write a message or paste a reel link"
             : item.kind === "event" && (!item.date || !item.time)
           ? "Choose the date and time"
           : (item.kind === "email" || item.kind === "whatsapp") &&
@@ -347,7 +354,7 @@ export function Editor({
         item.minutes +
         " min"
       : item.kind === "instagram"
-        ? "Reel for @" + item.recipient
+        ? (reelParts(item.details).link ? "Reel" : "Message") + " for @" + item.recipient
         : item.kind === "email" || item.kind === "whatsapp"
         ? "Draft to " + item.recipient
         : item.kind === "service"

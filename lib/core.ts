@@ -6,7 +6,7 @@ export const labels = {
   event: 'Calendar block',
   email: 'Email',
   whatsapp: 'WhatsApp message',
-  instagram: 'Instagram reel',
+  instagram: 'Instagram message',
   service: 'Service request',
 };
 export const planSchema = z
@@ -130,7 +130,8 @@ export function reelLink(text: string) {
   );
   return hit ? hit[0] : '';
 }
-// An Instagram action keeps the reel link on the first line of details and an optional note after it.
+// An Instagram action is a message, a reel or both: the reel link, when there is one, sits on the first
+// line of details and the message follows it.
 export function reelParts(details: string) {
   const link = reelLink(details.split('\n')[0]);
   const note = (link ? details.split('\n').slice(1).join('\n') : details).trim();
@@ -259,8 +260,8 @@ export function validate(actions: Action[], items: Item[], now = Date.now()) {
       return 'Enter the email address and message, or change the action to a task.';
     if (a.kind === 'whatsapp' && !whatsappUrl(a.recipient, a.details))
       return 'Enter a WhatsApp number starting with + and the country code, and a message of up to 1,600 characters.';
-    if (a.kind === 'instagram' && (!instagramUser(a.recipient) || !reelParts(a.details).link))
-      return 'Enter the Instagram username and paste the reel link, or change the action to a task.';
+    if (a.kind === 'instagram' && (!instagramUser(a.recipient) || !a.details.trim()))
+      return 'Enter the Instagram username and a message or a reel link, or change the action to a task.';
     if (isMessage(a.kind) && !a.date !== !a.time)
       return 'Choose both a date and a time to be reminded to send “' + a.title + '”, or clear both.';
     if (a.kind === 'event') {
@@ -305,16 +306,14 @@ export function reviewCopy(actions: Action[], language: string) {
   const n = actions.length;
   const address = actions.some((a) => a.kind === 'email' && !emailOk(a.recipient));
   const phone = actions.some((a) => a.kind === 'whatsapp' && !internationalPhone(a.recipient));
-  const reel = actions.some(
-    (a) => a.kind === 'instagram' && (!instagramUser(a.recipient) || !reelParts(a.details).link),
-  );
+  const reel = actions.some((a) => a.kind === 'instagram' && (!instagramUser(a.recipient) || !a.details.trim()));
   const date = actions.some((a) => a.kind === 'event' && (!a.date || !a.time));
   if (language === 'Hindi') {
     return [
       n + ' प्रस्ताव आपकी मंज़ूरी के लिए हैं। अभी कोई कार्रवाई नहीं हुई है।',
       address && 'ईमेल पता भरें।',
       phone && 'देश के कोड सहित WhatsApp नंबर भरें।',
-      reel && 'Instagram username और reel का link भरें।',
+      reel && 'Instagram username और संदेश या reel का link भरें।',
       date && 'तारीख और समय चुनें।',
     ]
       .filter(Boolean)
@@ -325,7 +324,7 @@ export function reviewCopy(actions: Action[], language: string) {
       n + ' ' + (n === 1 ? 'action' : 'actions') + ' review के लिए। अभी कुछ भी भेजा या schedule नहीं किया है।',
       address && 'Email address भरें।',
       phone && 'Country code के साथ WhatsApp number भरें।',
-      reel && 'Instagram username और reel link भरें।',
+      reel && 'Instagram username और message या reel link भरें।',
       date && 'Date और time चुनें।',
     ]
       .filter(Boolean)
@@ -335,7 +334,7 @@ export function reviewCopy(actions: Action[], language: string) {
     n + (n === 1 ? ' action' : ' actions') + ' for review. Nothing has been sent or scheduled.',
     address && 'Enter the email address.',
     phone && 'Enter the WhatsApp number with its country code.',
-    reel && 'Add the Instagram username and the reel link.',
+    reel && 'Add the Instagram username and a message or a reel link.',
     date && 'Choose the date and time.',
   ]
     .filter(Boolean)

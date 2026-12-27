@@ -18,6 +18,7 @@ import {
   type Action,
   type Item,
   labels,
+  reelParts,
 } from '../lib/core';
 import { canRing, ringPhase } from '../lib/ring';
 export function Brand() {
@@ -108,7 +109,7 @@ export function summary(i: Item) {
   if (i.kind === 'email')
     return i.status === 'sent' ? 'Sent · Waiting for a reply' : when + 'Draft · ' + i.recipient;
   if (i.kind === 'instagram')
-    return i.status === 'sent' ? 'Instagram · Marked sent by you' : when + 'Reel for @' + i.recipient;
+    return i.status === 'sent' ? 'Instagram · Marked sent by you' : when + (reelParts(i.details).link ? 'Reel' : 'Instagram message') + ' for @' + i.recipient;
   if (i.kind === 'whatsapp')
     return i.status === 'sent' ? 'WhatsApp · Marked sent by you' : when + 'WhatsApp draft · ' + i.recipient;
   // A task kalNahi will call about, or already called about without an answer.
