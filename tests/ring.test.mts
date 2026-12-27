@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { empty, start, type Item } from '../lib/core.ts';
-import { canRing, ringPhase, nextRing, snoozed, acknowledged, rang, retimed, RETRY_MS, SNOOZE_MS } from '../lib/ring.ts';
+import { canRing, ringPhase, nextRing, snoozed, acknowledged, rang, retimed, restAfter, ringSeconds, waitingCalls, RETRY_MS, SNOOZE_MS, REST_MS } from '../lib/ring.ts';
 
 const task = (patch: Partial<Item> = {}): Item => ({
   ...empty('task'), id: 'a', title: 'Call the plumber', date: '2027-01-04', time: '08:00',
@@ -10,23 +10,65 @@ const task = (patch: Partial<Item> = {}): Item => ({
 const T = start(task());
 const min = 60000;
 
-test('only open timed tasks with the switch on can ring', () => {
+test('anything timed that still needs its owner can ring when the switch is on', () => {
   assert.equal(canRing(task()), true);
   for (const patch of [{ ring: false }, { time: '' }, { date: '' }, { status: 'done' as const }, { kind: 'event' as const }])
     assert.equal(canRing(task(patch)), false, JSON.stringify(patch));
+  assert.equal(canRing(task({ kind: 'event', status: 'booked' })), true);
+  for (const kind of ['email', 'whatsapp', 'instagram'] as const) {
+    assert.equal(canRing(task({ kind, status: 'draft' })), true, kind);
+    assert.equal(canRing(task({ kind, status: 'sent' })), false, kind);
+  }
+  assert.equal(canRing(task({ kind: 'service', status: 'booked' })), false);
 });
 
-test('reminder first, ring after the wait, one retry, then no answer', () => {
+test('reminder first, ring after the wait, two more calls, then no answer', () => {
   assert.equal(ringPhase(task(), T - 1), 'none');
   assert.equal(ringPhase(task(), T), 'remind');
   assert.equal(ringPhase(task(), T + 5 * min - 1), 'remind');
   assert.equal(ringPhase(task(), T + 5 * min), 'ring');
-  assert.equal(ringPhase(task(), T + 1 * min, 1), 'ring');
+  assert.equal(ringPhase(task(), T + 1 * min, { ringAfter: 1 }), 'ring');
   const once = task(rang(task(), 'missed', T + 5 * min));
   assert.equal(ringPhase(once, T + 5 * min + RETRY_MS - 1), 'wait');
   assert.equal(ringPhase(once, T + 5 * min + RETRY_MS), 'ring');
   const twice = { ...once, ...rang(once, 'declined', T + 15 * min) };
-  assert.equal(ringPhase(twice, T + 16 * min), 'missed');
+  assert.equal(ringPhase(twice, T + 16 * min), 'wait');
+  assert.equal(ringPhase(twice, T + 25 * min), 'ring');
+  assert.equal(ringPhase({ ...twice, ...rang(twice, 'missed', T + 25 * min) }, T + 40 * min), 'missed');
+});
+
+test('the wait before calling again and the number of calls come from Settings', () => {
+  const once = task(rang(task(), 'missed', T + 5 * min));
+  assert.equal(ringPhase(once, T + 7 * min - 1, { ringAgain: 2 }), 'wait');
+  assert.equal(ringPhase(once, T + 7 * min, { ringAgain: 2 }), 'ring');
+  assert.equal(ringPhase(once, T + 30 * min, { ringTries: 1 }), 'missed');
+  let i = once;
+  for (let n = 2; n <= 5; n++) {
+    assert.equal(ringPhase(i, i.rings!.at(-1)!.at + 2 * min, { ringAgain: 2, ringTries: 5 }), 'ring', 'call ' + n);
+    i = { ...i, ...rang(i, 'missed', i.rings!.at(-1)!.at + 2 * min) };
+  }
+  assert.equal(ringPhase(i, T + 60 * min, { ringAgain: 2, ringTries: 5 }), 'missed');
+  // A completed task is never called again, whatever is left.
+  assert.equal(ringPhase({ ...once, status: 'done' }, T + 20 * min), 'none');
+  // A call-again that was due long before the tab came back does not ring.
+  assert.equal(ringPhase(once, T + 15 * min + 60 * min + 1), 'missed');
+  assert.equal(ringSeconds(), 30);
+  assert.equal(ringSeconds({ ringSeconds: 45 }), 45);
+});
+
+test('a task that comes due during a call waits, and the line rests before it rings', () => {
+  const a = task({ time: '12:19' }), b = task({ id: 'b', title: 'Gym', time: '12:25' });
+  const at = (hm: string) => start(task({ time: hm }));
+  // 12:26, on the call about a: b is past its time and shows as waiting; a itself does not.
+  assert.deepEqual(waitingCalls([a, b], 'a', at('12:26')).map((i) => i.id), ['b']);
+  assert.deepEqual(waitingCalls([a, b], 'a', at('12:24')), []);
+  // 12:35, the call ends: a was answered, b is the next to ring.
+  const done = { ...a, ...rang(a, 'answered', at('12:20')) };
+  assert.equal(nextRing([done, b], at('12:35'))?.id, 'b');
+  assert.equal(restAfter('answered'), REST_MS);
+  assert.ok(restAfter('missed') < REST_MS && restAfter('declined') > 0 && restAfter('snoozed') > 0);
+  // Handled in the call (moved or done), b does not ring afterwards.
+  assert.equal(nextRing([done, { ...b, status: 'done' }], at('12:35')), undefined);
 });
 
 test('acting on the reminder, answering or snoozing stops or moves the ring', () => {

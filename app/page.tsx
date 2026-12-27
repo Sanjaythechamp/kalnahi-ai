@@ -501,11 +501,20 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   const reminded = useRef(new Set<string>());
   const anyRing = items.some(bell.canRing);
   const ringReady = ready && !provider.length;
-  const reminding = ringReady ? items.filter((i) => bell.ringPhase(i, ringNow, cfg.ringAfter) === 'remind') : [];
-  const ringing = ringReady && !talking ? bell.nextRing(items, ringNow, cfg.ringAfter) : undefined;
+  const reminding = ringReady ? items.filter((i) => bell.ringPhase(i, ringNow, cfg) === 'remind') : [];
+  // One call at a time. A call that comes due during another waits for it to end, and then for the line to rest.
+  const [restUntil, rest] = useState(0);
+  const ringing = ringReady && !talking && ringNow >= restUntil ? bell.nextRing(items, ringNow, cfg) : undefined;
+  const waiting = talking ? bell.waitingCalls(items, talking.id, ringNow, cfg) : [];
   const talkItem = talking && items.find((i) => i.id === talking.id);
   // Reminders nobody has responded to yet, shown as a count on the app icon and in the window title.
-  const unanswered = ringReady ? items.filter((i) => bell.ringPhase(i, ringNow, cfg.ringAfter) !== 'none').length : 0;
+  // Only a task can be ticked off, so only a task stays counted after its calls went unanswered.
+  const unanswered = ringReady
+    ? items.filter((i) => {
+        const phase = bell.ringPhase(i, ringNow, cfg);
+        return phase !== 'none' && (phase !== 'missed' || i.kind === 'task');
+      }).length
+    : 0;
   useEffect(() => {
     if (!ready || provider.length) return;
     document.title = (unanswered ? '(' + unanswered + ') ' : '') + page + ' · kalNahi AI';
@@ -606,6 +615,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       };
     });
     talk(undefined);
+    rest(Date.now() + bell.restAfter(result));
     ringTick(Date.now());
     if (draftedInCall.current) view('review');
     draftedInCall.current = false;
@@ -737,8 +747,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         };
         // A dated task is a reminder: flag it on that day and include it in browser alerts.
         if (a.kind === 'task' && a.date) item.due = a.date;
-        // A task with a time gets the kalNahi call by default. The switch on the task turns it off.
-        if (a.kind === 'task' && a.date && a.time) item.ring = true;
+        // Anything with a time gets the kalNahi call by default. The switch on the item turns it off.
+        if (a.date && a.time && bell.callable(item)) item.ring = true;
         // A message with a send time is flagged on that day and announced at that time.
         if (message && a.date && a.time) item.due = a.date;
         if (a.kind === 'service') {
@@ -1776,8 +1786,42 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           </select>
         </label>
         <p className="note">
-          For tasks with “Call me if I miss this” on. kalNahi rings in this tab when a reminder gets no response.
-          Task titles are shared with Sarvam during a call.
+          For anything with a time and “Call me if I miss this” on: tasks, calendar blocks and messages waiting to be
+          sent. kalNahi rings in this tab when a reminder gets no response. Titles are shared with Sarvam during a call.
+        </p>
+        <label className="field">
+          Ring for
+          <select value={cfg.ringSeconds ?? bell.RING_SECONDS} onChange={(event) => config({ ringSeconds: Number(event.target.value) })}>
+            {[15, 20, 30, 45, 60].map((n) => (
+              <option key={n} value={n}>
+                {n} seconds
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          If I do not answer, call again after
+          <select value={cfg.ringAgain ?? bell.AGAIN_MINUTES} onChange={(event) => config({ ringAgain: Number(event.target.value) })}>
+            {[2, 5, 10, 15, 30].map((n) => (
+              <option key={n} value={n}>
+                {n} minutes
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          Call up to
+          <select value={cfg.ringTries ?? bell.TRIES} onChange={(event) => config({ ringTries: Number(event.target.value) })}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n} {n === 1 ? 'time' : 'times'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="note">
+          kalNahi stops calling once the task is done, moved or answered. A call never interrupts another one: a task
+          that comes due during a call shows on the call screen and rings a minute after you hang up.
         </p>
         <h3>Follow-up reminders</h3>
         <p className="note">
@@ -2237,10 +2281,34 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               {i.date && i.time
                 ? 'You get a reminder at this time. If you do not respond, kalNahi rings in this tab ' +
                   (cfg.ringAfter ?? 5) +
-                  ' minutes later and you can talk with the AI. Keep kalNahi open.'
+                  ' minutes later and you can talk with the AI. Unanswered, it calls again every ' +
+                  (cfg.ringAgain ?? bell.AGAIN_MINUTES) +
+                  ' minutes, up to ' +
+                  (cfg.ringTries ?? bell.TRIES) +
+                  ' calls in all. Keep kalNahi open.'
                 : 'Add a date and a time to this task to get a call.'}
             </small>
-            {bell.ringPhase(i, ringNow, cfg.ringAfter) === 'missed' && <span className="noanswer">No answer</span>}
+            {bell.ringPhase(i, ringNow, cfg) === 'missed' && <span className="noanswer">No answer</span>}
+            {(i.rings || []).map((r) => (
+              <small key={r.at}>
+                {new Date(r.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}
+                {' · '}
+                {{ answered: 'Answered', declined: 'Declined', missed: 'No answer' }[r.result]}
+              </small>
+            ))}
+          </div>
+        )}
+        {i.kind !== 'task' && bell.callable(i) && !!i.date && !!i.time && (
+          <div className="facts stack">
+            <b>kalNahi call</b>
+            <label className="inline">
+              <input type="checkbox" checked={!!i.ring} onChange={(event) => update(i.id, { ring: event.target.checked })} />
+              Call me if I miss this
+            </label>
+            <small>
+              You get a reminder at {clock(i.time)}. If you do not respond, kalNahi rings in this tab {cfg.ringAfter ?? 5} minutes
+              later.
+            </small>
             {(i.rings || []).map((r) => (
               <small key={r.at}>
                 {new Date(r.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}
@@ -2300,9 +2368,11 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               <small>Planned for {clock(i.time)}. kalNahi will call you if you do not respond.</small>
             </div>
             <div className="actions">
-              <button className="secondary" onClick={() => update(i.id, { status: 'done', due: '' }, 'Marked complete.')}>
-                Done
-              </button>
+              {i.kind === 'task' && (
+                <button className="secondary" onClick={() => update(i.id, { status: 'done', due: '' }, 'Marked complete.')}>
+                  Done
+                </button>
+              )}
               <button className="secondary" onClick={() => update(i.id, bell.snoozed(i, Date.now()))}>
                 Snooze 10 min
               </button>
@@ -2441,6 +2511,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       {talking && talkItem && (
         <Talk
           key={talking.id}
+          waiting={waiting}
           item={talkItem}
           items={items}
           cfg={cfg}

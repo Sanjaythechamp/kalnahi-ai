@@ -1656,6 +1656,26 @@ dialog.talk::backdrop {
   font-size: 13px;
   opacity: 0.7;
 }
+/* Call waiting: a task that came due during this call. */
+.talk-waiting {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: min(100%, 420px);
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: #ffffff1f;
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.talk-waiting svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--ember);
+}
 .talk-face {
   width: 112px;
   height: 112px;

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlarmClock, Mail as MailIcon, Mic, MicOff, Phone, PhoneOff, Volume1, Volume2 } from 'lucide-react';
 import { clock, pretty, type Item, type Settings } from '../lib/core';
-import { RING_SECONDS } from '../lib/ring';
+import { ringSeconds } from '../lib/ring';
 import { afterFailure, mailFor, mailLinks, talkSnapshot, unreachable, type Mail, type MailDraft, type TalkReply } from '../lib/talk';
 import { api } from './inputs';
 import { personalAudio } from './PersonalVoice';
@@ -16,6 +16,8 @@ export type TalkResult = 'answered' | 'missed' | 'declined' | 'snoozed';
 export default function Talk(props: {
   item: Item;
   items: Item[];
+  // Other items whose time came while this call is on. They ring after it, unless they are dealt with here.
+  waiting: Item[];
   cfg: Settings;
   sample?: string;
   start: 'ringing' | 'answered';
@@ -61,7 +63,7 @@ export default function Talk(props: {
   useEffect(() => {
     if (stage !== 'ringing') return;
     const stop = ringtone();
-    const timer = setTimeout(() => end('missed'), RING_SECONDS * 1000);
+    const timer = setTimeout(() => end('missed'), ringSeconds(live.current.props.cfg) * 1000);
     return () => {
       stop();
       clearTimeout(timer);
@@ -125,8 +127,9 @@ export default function Talk(props: {
         failures = 0;
       for (;;) {
         setStatus('Thinking…');
-        const { items, cfg, sample } = live.current.props;
+        const { items, cfg, sample, waiting } = live.current.props;
         const snap = talkSnapshot(items, item.id);
+        const due = new Set(waiting.map((i) => i.id));
         let out: Heard;
         try {
           const form = new FormData();
@@ -141,6 +144,7 @@ export default function Talk(props: {
               style: cfg.reminderStyle,
               speech: !sample,
               pending,
+              waiting: Object.keys(snap.ids).filter((ref) => due.has(snap.ids[ref])).slice(0, 5),
             }),
           );
           if (clip) form.append('file', clip);
@@ -244,6 +248,16 @@ export default function Talk(props: {
             kalNahi AI <small>{time}</small>
           </h2>
           <p className="talk-about">{item.title}</p>
+          {props.waiting.length > 0 && (
+            <p className="talk-waiting" role="status">
+              <AlarmClock aria-hidden="true" />
+              <span>
+                Also due: {props.waiting.slice(0, 2).map((i) => i.title + ' · ' + clock(i.time)).join(', ')}
+                {props.waiting.length > 2 ? ' and ' + (props.waiting.length - 2) + ' more' : ''}. kalNahi calls about{' '}
+                {props.waiting.length === 1 ? 'it' : 'them'} after this call.
+              </span>
+            </p>
+          )}
           <div className="talk-feed" ref={feed} aria-live="polite">
             {turns.map((t, n) => (
               <p key={n} className={t.role === 'user' ? 'talk-me' : 'talk-ai'}>
@@ -315,17 +329,19 @@ export default function Talk(props: {
             {reason}
           </p>
           <div className="talk-keys">
-            <button
-              type="button"
-              className="talk-key talk-green"
-              onClick={() => {
-                props.onDone();
-                end('answered');
-              }}
-            >
-              <span>✓</span>
-              Done
-            </button>
+            {item.kind === 'task' && (
+              <button
+                type="button"
+                className="talk-key talk-green"
+                onClick={() => {
+                  props.onDone();
+                  end('answered');
+                }}
+              >
+                <span>✓</span>
+                Done
+              </button>
+            )}
             <button type="button" className="talk-key" onClick={() => end('snoozed')}>
               <span>
                 <AlarmClock />

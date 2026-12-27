@@ -73,7 +73,7 @@ Open the menu and select **Draft WhatsApp** under **Quick actions**. Enter the f
 
 ## kalNahi calls
 
-Open a task, set its date and time, and turn on **Call me if I miss this**. At that time kalNahi shows a reminder with **Done**, **Snooze 10 min** and **Open**. If you do not respond, kalNahi rings in the open tab after the wait set in **Settings → kalNahi calls** (5 minutes by default). It rings for 30 seconds, tries once more 10 minutes later, then marks the task **No answer**.
+Open a task, set its date and time, and turn on **Call me if I miss this**. At that time kalNahi shows a reminder with **Done**, **Snooze 10 min** and **Open**. If you do not respond, kalNahi rings in the open tab after the wait set in **Settings → kalNahi calls** (5 minutes by default). It rings for 30 seconds. Unanswered, it calls again 10 minutes later, up to 3 calls in all, then marks the task **No answer**. The ring length, the wait before calling again and the number of calls are set in **Settings → kalNahi calls**. Calendar blocks and messages with a send time get the same call, with the same switch on the item. One call rings at a time: a task that comes due during a call is shown on the call screen, the AI tells you about it, and it rings a minute after you hang up unless you dealt with it in the call.
 
 Answer to talk with the AI by voice. It has no script: it opens the call itself and follows what you say. In a call it can mark a task done, move it, add new tasks and tell you what else is on your list. Emails, WhatsApp messages, calendar blocks and service requests become drafts in the review list and wait for your approval. Nothing is sent or booked from a call.
 

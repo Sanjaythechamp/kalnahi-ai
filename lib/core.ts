@@ -91,6 +91,11 @@ export type Settings = {
   reminderStyle?: ReminderStyle;
   // Minutes between an ignored reminder and the kalNahi call. Default 5.
   ringAfter?: number;
+  // Seconds a call rings before it counts as missed (default 30), minutes before kalNahi calls again
+  // (default 10), and how many calls one reminder gets (default 3).
+  ringSeconds?: number;
+  ringAgain?: number;
+  ringTries?: number;
 };
 export type Connection = {
   sarvam: boolean;

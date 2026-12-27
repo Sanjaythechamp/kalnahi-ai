@@ -127,6 +127,9 @@ export const snapshot = z
       dark: z.boolean(),
       reminderStyle: z.enum(['Mom', 'Girlfriend', 'Friend', 'Father']).optional(),
       ringAfter: z.number().int().min(1).max(15).optional(),
+      ringSeconds: z.number().int().min(10).max(60).optional(),
+      ringAgain: z.number().int().min(1).max(60).optional(),
+      ringTries: z.number().int().min(1).max(5).optional(),
     }),
     chat: z.array(z.object({ role: z.enum(['assistant', 'user']), text: z.string() }).passthrough()).max(200),
     contacts: z

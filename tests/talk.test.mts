@@ -306,7 +306,7 @@ test('moving a finished task reopens it, and a finished task cannot be marked do
 });
 
 test('the server lets a call move a task it marked done, and still refuses done on it', async (t) => {
-  const finished = { ...input, speech: false, about: { ...input.about, status: 'done' as const } };
+  const finished = { ...input, speech: false, turns: [{ role: 'user' as const, text: 'not done, 3 am' }], about: { ...input.about, status: 'done' as const } };
   t.mock.method(globalThis, 'fetch', async () =>
     chat(reply({ say: 'Moved to 3.', changes: [{ ref: '1', op: 'move', date: '2999-01-05', time: '03:00' }] })),
   );
@@ -541,4 +541,46 @@ test('saying a task was marked done without marking it is refused once', async (
   const asked = hearing(t, 'almost', [reply({ say: 'Shall I mark it done?' })]);
   await talkTurn('k', { ...input, speech: false }, clip());
   assert.equal(asked.length, 1);
+});
+
+test('a call turn accepts the refs of tasks that came due during the call', async () => {
+  const { talkInput } = await import('../lib/talkAgent.ts');
+  const base = { others: [], turns: [], name: 'A', language: 'English', speech: false };
+  assert.deepEqual(talkInput.parse({ ...base, waiting: ['2', '3'] }).waiting, ['2', '3']);
+  assert.equal(talkInput.parse(base).waiting, undefined);
+  assert.throws(() => talkInput.parse({ ...base, waiting: ['1', '2', '3', '4', '5', '6'] }));
+});
+
+test('the turn that opens a call changes nothing, because nobody has asked for anything yet', async (t) => {
+  const bodies: string[] = [];
+  const eager = reply({ say: 'I marked it done.', changes: [{ ref: '1', op: 'done', date: '', time: '' }] });
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    bodies.push(String(options.body));
+    return chat(bodies.length === 1 ? eager : reply({ say: 'Did you call the plumber?' }));
+  });
+  const out = await talkTurn('k', { ...input, speech: false });
+  assert.deepEqual([out.say, out.changes], ['Did you call the plumber?', []]);
+  assert.match(bodies[1], /before they have said anything/);
+  // If the model insists, the change is still dropped.
+  t.mock.method(globalThis, 'fetch', async () => chat(eager));
+  assert.deepEqual((await talkTurn('k', { ...input, speech: false })).changes, []);
+});
+
+test('waiting tasks reach the model once the owner has spoken, and the instruction is only there then', async (t) => {
+  const bodies: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    bodies.push(String(options.body));
+    return chat(reply());
+  });
+  const gym = { ref: '2', kind: 'task' as const, title: 'Gym', date: '2027-01-04', time: '08:05', status: 'open' as const };
+  const spoken = { ...input, speech: false, others: [gym], turns: [{ role: 'user' as const, text: 'not yet' }] };
+  await talkTurn('k', spoken);
+  await talkTurn('k', { ...spoken, waiting: ['2', '9'] });
+  // The opening turn is about the call's own task.
+  await talkTurn('k', { ...spoken, turns: [], waiting: ['2'] });
+  assert.equal(bodies[0].includes('waiting'), false);
+  assert.equal(JSON.parse(JSON.parse(bodies[1]).messages[1].content).waiting.length, 1);
+  assert.deepEqual(JSON.parse(JSON.parse(bodies[1]).messages[1].content).waiting[0], { ref: '2', title: 'Gym', time: '08:05' });
+  assert.match(bodies[1], /whose time has come while you two are talking/);
+  assert.equal(bodies[2].includes('waiting'), false);
 });
