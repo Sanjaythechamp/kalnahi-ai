@@ -263,7 +263,25 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   const close = () => {
     if (!locking.current) view('');
   };
-  const config = (patch: Partial<Settings>) => set((old) => ({ ...old, cfg: { ...old.cfg, ...patch } }));
+  // Settings are edited as a copy and take effect only when Save is pressed.
+  const [pending, setPending] = useState<Partial<Settings>>({});
+  const [settingsSaved, setSettingsSaved] = useState(false);
+  const config = (patch: Partial<Settings>) => {
+    setPending((old) => ({ ...old, ...patch }));
+    setSettingsSaved(false);
+  };
+  const unsaved = (Object.keys(pending) as (keyof Settings)[]).some((k) => pending[k] !== cfg[k]);
+  function saveSettings() {
+    set((old) => ({ ...old, cfg: { ...old.cfg, ...pending } }));
+    setPending({});
+    setSettingsSaved(true);
+  }
+  // Leaving Settings without saving drops the changes.
+  useEffect(() => {
+    if (panel === 'settings') return;
+    setPending({});
+    setSettingsSaved(false);
+  }, [panel]);
   function go(p: Page) {
     view('');
     navigate(p);
@@ -1709,12 +1727,14 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     );
   }
   function settings() {
+    const s = { ...cfg, ...pending };
+    const styleKey = s.reminderStyle ? voiceKey(account?.user.id || 'local', s.reminderStyle) : '';
     return (
       <div className="stack">
         <h3>AI voice</h3>
         <label className="field">
           Reminder voice style
-          <select value={cfg.reminderStyle || ''} onChange={(event) => {
+          <select value={s.reminderStyle || ''} onChange={(event) => {
             window.speechSynthesis?.cancel();
             config({ reminderStyle: (event.target.value || undefined) as ReminderStyle | undefined });
           }}>
@@ -1722,11 +1742,11 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             {reminderStyles.map((style) => <option key={style}>{style}</option>)}
           </select>
         </label>
-        {cfg.reminderStyle && <button className="secondary" onClick={() => {
-          if (cfg.reminderStyle) void playReminder(cfg.reminderStyle);
+        {s.reminderStyle && <button className="secondary" onClick={() => {
+          if (s.reminderStyle) void playReminder(s.reminderStyle);
         }}>Preview reminder voice</button>}
-        {cfg.reminderStyle && <PersonalVoice key={sampleKey} storageKey={sampleKey} style={cfg.reminderStyle}
-          language={cfg.language} changed={() => refreshVoice(n => n + 1)} />}
+        {s.reminderStyle && <PersonalVoice key={styleKey} storageKey={styleKey} style={s.reminderStyle}
+          language={s.language} changed={() => refreshVoice(n => n + 1)} />}
         {account && (
           <section className="stack">
             <h3>{account.user.email}</h3>
@@ -1778,7 +1798,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         <h3>kalNahi calls</h3>
         <label className="field">
           Call me after
-          <select value={cfg.ringAfter ?? 5} onChange={(event) => config({ ringAfter: Number(event.target.value) })}>
+          <select value={s.ringAfter ?? 5} onChange={(event) => config({ ringAfter: Number(event.target.value) })}>
             {[1, 5, 10, 15].map((n) => (
               <option key={n} value={n}>
                 {n} {n === 1 ? 'minute' : 'minutes'}
@@ -1792,7 +1812,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         </p>
         <label className="field">
           Ring for
-          <select value={cfg.ringSeconds ?? bell.RING_SECONDS} onChange={(event) => config({ ringSeconds: Number(event.target.value) })}>
+          <select value={s.ringSeconds ?? bell.RING_SECONDS} onChange={(event) => config({ ringSeconds: Number(event.target.value) })}>
             {[15, 20, 30, 45, 60].map((n) => (
               <option key={n} value={n}>
                 {n} seconds
@@ -1802,7 +1822,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         </label>
         <label className="field">
           If I do not answer, call again after
-          <select value={cfg.ringAgain ?? bell.AGAIN_MINUTES} onChange={(event) => config({ ringAgain: Number(event.target.value) })}>
+          <select value={s.ringAgain ?? bell.AGAIN_MINUTES} onChange={(event) => config({ ringAgain: Number(event.target.value) })}>
             {[2, 5, 10, 15, 30].map((n) => (
               <option key={n} value={n}>
                 {n} minutes
@@ -1812,7 +1832,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         </label>
         <label className="field">
           Call up to
-          <select value={cfg.ringTries ?? bell.TRIES} onChange={(event) => config({ ringTries: Number(event.target.value) })}>
+          <select value={s.ringTries ?? bell.TRIES} onChange={(event) => config({ ringTries: Number(event.target.value) })}>
             {[1, 2, 3, 4, 5].map((n) => (
               <option key={n} value={n}>
                 {n} {n === 1 ? 'time' : 'times'}
@@ -1831,14 +1851,14 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         <button className="secondary" aria-pressed={reminders} onClick={toggleReminders}>
           {reminders ? 'Turn off alerts' : 'Enable alerts for this tab'}
         </button>
-        <Field label="Display name" value={cfg.name} max={16} update={(name) => config({ name })} />
+        <Field label="Display name" value={s.name} max={16} update={(name) => config({ name })} />
         <label className="inline">
-          <input type="checkbox" checked={cfg.dark} onChange={(e) => config({ dark: e.target.checked })} />
+          <input type="checkbox" checked={s.dark} onChange={(e) => config({ dark: e.target.checked })} />
           Dark theme
         </label>
         <label className="field">
           Assistant language
-          <select value={cfg.language} onChange={(e) => config({ language: e.target.value })}>
+          <select value={s.language} onChange={(e) => config({ language: e.target.value })}>
             {['Hinglish', 'Hindi', 'English'].map((l) => (
               <option key={l}>{l}</option>
             ))}
@@ -1856,6 +1876,24 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             Clear local workspace
           </button>
         )}
+        <div className="savebar">
+          <button className="bluebtn" disabled={!unsaved} onClick={saveSettings}>
+            <Check />
+            Save settings
+          </button>
+          <small role="status">
+            {unsaved ? (
+              'You have changes that are not saved yet.'
+            ) : settingsSaved ? (
+              <em className="saved">
+                <Check />
+                Saved
+              </em>
+            ) : (
+              'Change a setting, then press Save.'
+            )}
+          </small>
+        </div>
       </div>
     );
   }
