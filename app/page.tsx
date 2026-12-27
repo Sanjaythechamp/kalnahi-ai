@@ -1725,8 +1725,9 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             </button>
           </section>
         )}
-        <h3>Sarvam</h3>
-        <button className="secondary" disabled={!!busy} onClick={() => void run('Connecting to Sarvam…', async () => {
+        {/* A signed-in user has no key of their own to test: the server's key is checked on load. */}
+        {(!account || link.sarvam) && <h3>Sarvam</h3>}
+        {!account && <button className="secondary" disabled={!!busy} onClick={() => void run('Connecting to Sarvam…', async () => {
           try {
             connect(await api<Link>('connect-sarvam'));
             tell('Connected to Sarvam.');
@@ -1734,9 +1735,9 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             connect(old => ({ ...old, sarvam: false, source: 'local' }));
             problem('Unable to connect to Sarvam.');
           }
-        })}>Connect Sarvam</button>
+        })}>Connect Sarvam</button>}
         {link.sarvam && <p className="note">Speech, planning and document reading use Sarvam. Audio and documents are sent when you use those tools.</p>}
-        <h3>Google</h3>
+        {(!account || link.google || link.configured) && <h3>Google</h3>}
         {link.google ? (
           <>
             <small>{link.account}</small>
@@ -1756,7 +1757,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           >
             Connect Gmail and Calendar
           </button>
-        ) : (
+        ) : account ? null : (
           <p className="note">
             Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env.local to enable Google. You can use email
             drafts and calendar exports without connecting.
@@ -1803,7 +1804,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             ? 'This account stores tasks, drafts, messages, extracted fields and provider links in the cloud. You can share the private provider link with a consenting tester.'
             : 'This browser saves your tasks, chat and extracted fields. Service requests stay on this computer.'}
         </p>
-        <Usage account={account?.user.id} />
+        {/* The manual budget tracker is for the owner's own key; accounts are metered on the server. */}
+        {!account && <Usage />}
         {!account && (
           <button className="link" onClick={() => view('reset')}>
             Clear local workspace
