@@ -1,6 +1,8 @@
 node_modules/
 .next/
 .next-pilot/
+.next-verify/
+.next-preview/
 .env*
 !.env.example
 *.tsbuildinfo
