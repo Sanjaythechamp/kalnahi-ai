@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { z } from 'zod';
-import { localPlan, planSchema, empty, kinds, type Offer, type Connection } from '../../../lib/core';
+import { localPlan, planSchema, empty, kinds, reminderStyles, type Offer, type Connection } from '../../../lib/core';
 import {
   reason,
   sarvam,
@@ -13,10 +14,24 @@ import {
   workingStyle,
 } from '../../../lib/sarvam';
 import { approvedWrite, sentReceipt } from '../../../lib/ledger';
-import { isCloud, signIn, workspace } from '../../../lib/cloud';
+import {
+  codeInput,
+  isCloud,
+  loginInput,
+  refreshSession,
+  sendCode,
+  verifyCode,
+  workspace,
+  type Signed,
+} from '../../../lib/cloud';
+import { createProfile, getProfile, isAdmin, setState, touch, type Profile } from '../../../lib/profile';
+import { clientKey, gate } from '../../../lib/gate';
+import { allow, giveBack } from '../../../lib/throttle';
+import { metered, overLimit, pagesOf, type paidOps } from '../../../lib/meter';
 import { checkedLocalProvider, cloudProvider, requestSchema } from '../../../lib/provider';
 import * as google from '../../../lib/google';
-import { talkInput, talkTurn } from '../../../lib/talkAgent';
+import { talkInput, talkTurn, voiceOf } from '../../../lib/talkAgent';
+import { admin } from '../../../lib/admin';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,6 +40,7 @@ type Session = {
   google: google.Account;
   jobs: Set<string>;
   user?: { id: string; email: string; expires: number };
+  profile?: Profile;
   calls: number[];
   saves: number[];
 };
@@ -66,24 +82,134 @@ function info(s: Session): Connection & { account?: string } {
     configured: google.googleReady(),
   };
 }
-async function handle(action: string, req: NextRequest, s: Session, base: string) {
+const publicProfile = (p: Profile) => ({ state: p.state, name: p.name, admin: isAdmin(p.email) });
+// Loads the account afresh so a change by the owner applies to the next request. A profile that cannot
+// be read throws, which refuses the request.
+async function checkAccount(action: string, req: NextRequest, s: Session, user: { id: string; email: string }) {
+  const profile = await getProfile(user.id);
+  // An owner who registered before being named in KN_ADMIN_EMAILS. Never undoes a disabled account.
+  if (profile?.state === 'pending' && isAdmin(user.email)) {
+    await setState(user.id, 'active');
+    profile.state = 'active';
+  }
+  s.profile = profile;
+  gate(action, profile);
+  if (profile) {
+    const version = req.headers.get('x-kn-app') || '';
+    // Last seen is only for the owner's list: it neither delays nor fails the request.
+    touch(user.id, /^[\w.-]{1,20}$/.test(version) ? version : null).catch(() => {});
+  }
+  return profile;
+}
+async function register(user: { id: string; email: string }, input: unknown) {
+  try {
+    return await createProfile(user, input);
+  } catch (err) {
+    // A double submit: the first one already created it.
+    const made = err instanceof DisplayError && err.status === 409 ? await getProfile(user.id) : undefined;
+    if (!made) throw err;
+    return made;
+  }
+}
+// In both throttles the client is counted first, so a refused client cannot use up someone else's email limit.
+function throttleCode(email: string, headers: Headers) {
+  const client = clientKey(headers);
+  const soon = new DisplayError('Too many codes requested. Wait a minute and try again.', 429);
+  if (!(client ? allow('ip:' + client, 10, 3600000) : within(logins, 20))) throw soon;
+  if (!allow('codes:' + email, 5, 3600000))
+    throw new DisplayError('Too many codes requested for this email. Try again in an hour.', 429);
+  // The same wait as Supabase's default. A request refused here sends nothing, so it is not one of the hour's five.
+  if (!allow('code:' + email, 1, 60000)) {
+    giveBack('codes:' + email);
+    throw soon;
+  }
+}
+function throttleLogin(email: string, headers: Headers) {
+  const client = clientKey(headers);
+  if ((client && !allow('tries:' + client, 20, 600000)) || !allow('try:' + email, 5, 600000))
+    throw new DisplayError('Too many attempts. Wait 10 minutes, then request a new code.', 429);
+}
+// Renews a stored sign-in. Refreshes that fail are limited to 20 a minute, so made-up cookies cannot use up
+// the 30 a minute Supabase allows this server by default. A place is taken first and returned on success:
+// refreshes that work never use the limit up, and a held-up one can be tried again within a minute. Someone whose
+// session is still held is counted alone, so other people's failures do not hold them up.
+async function refresh(token: string, headers: Headers, known?: string) {
+  const client = clientKey(headers);
+  const who = 'refresh:' + (known ? 'user:' + known : client ? 'ip:' + client : 'all');
+  if (!allow(who, 20, 60000)) throw signInDown();
+  const signed = await refreshSession(token);
+  giveBack(who);
+  return signed;
+}
+const signInDown = () => new DisplayError('Sign-in is unavailable right now. Try again shortly.', 503);
+async function handle(
+  action: string,
+  req: NextRequest,
+  s: Session,
+  base: string,
+  remember: (s: Session, signed: Signed) => void,
+) {
   const key = process.env.SARVAM_API_KEY?.trim() || '';
   const cloud = isCloud();
-  if (action === 'bootstrap') return { cloud, user: s.user && { id: s.user.id, email: s.user.email } };
-  if (cloud && action === 'login') {
-    s.user = await signIn(await req.json());
+  if (action === 'bootstrap') {
+    if (!cloud || !s.user) return { cloud };
+    const profile = await checkAccount(action, req, s, s.user);
+    return {
+      cloud,
+      user: { id: s.user.id, email: s.user.email },
+      profile: profile && publicProfile(profile),
+    };
+  }
+  if (cloud && action === 'code') {
+    const body = codeInput.parse(await req.json());
+    throttleCode(body.email, req.headers);
+    await sendCode(body);
     return { ok: true };
   }
+  if (cloud && action === 'login') {
+    const body = loginInput.parse(await req.json());
+    throttleLogin(body.email, req.headers);
+    remember(s, await verifyCode(body));
+    return { ok: true };
+  }
+  if (action === 'logout') return { ok: true };
   if (cloud && action !== 'service' && (!s.user || req.headers.get('x-kn-user') !== s.user.id))
     throw new DisplayError('Session changed. Reload to sign in again.', 401);
-  if (action === 'logout') return { ok: true };
+  // The header is missing only on a provider's anonymous `service` call, which has no account to check.
+  if (cloud && s.user && req.headers.get('x-kn-user') === s.user.id) {
+    const profile = await checkAccount(action, req, s, s.user);
+    if (action === 'register')
+      return { profile: publicProfile(profile || (await register(s.user, await req.json()))) };
+  }
   if (action === 'status') return info(s);
+  if (action === 'surface') {
+    // A ringing kalNahi call brings the app window to the front, like an incoming call on a desktop
+    // messenger. Only the personal server on Windows can do this; elsewhere the call rings in its tab.
+    if (cloud || process.platform !== 'win32') return { shown: false };
+    limit(s.calls, 60);
+    const shown = await new Promise<boolean>((resolve) =>
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/surface.ps1'],
+        { timeout: 8000, windowsHide: true },
+        (err, out) => resolve(!err && out.trim() === 'shown'),
+      ),
+    );
+    return { shown };
+  }
   if (cloud && action === 'workspace' && s.user) {
     limit(s.saves, 180);
     return workspace(s.user.id, await req.json());
   }
   if (cloud && !s.user) limit(anonymousCalls, 240);
   else limit(s.calls, 60);
+  // Paid work for a signed-in user is recorded, and refused once the day's limit is reached. Local mode does neither.
+  const payer = cloud ? s.user?.id : undefined;
+  const atLimit = async () => !!payer && (await overLimit(s.profile!));
+  const paid = async <T>(op: (typeof paidOps)[number], run: () => Promise<T>, pages?: number) => {
+    if (await atLimit()) throw new DisplayError("Today's AI limit is reached. It resets at midnight.", 429);
+    return metered(payer, op, run, pages);
+  };
   if (action === 'talk') {
     // One turn of a kalNahi call: the spoken clip is optional because the AI speaks first.
     if (!key) throw new DisplayError('Connect Sarvam to talk with kalNahi.', 503);
@@ -98,7 +224,7 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
       throw new DisplayError('Check your input or file and try again.');
     }
     const input = talkInput.parse(data);
-    return talkTurn(key, input, f instanceof File ? f : undefined);
+    return paid('talk', () => talkTurn(key, input, f instanceof File ? f : undefined));
   }
   if (action === 'transcribe' || action === 'document') {
     if (!key) throw new DisplayError('This service is currently unavailable.');
@@ -106,14 +232,20 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
       f = form.get('file');
     if (!(f instanceof File) || !f.size || f.size > 5 * 1024 * 1024)
       throw new DisplayError('Select a file under 5 MB.');
-    if (action === 'transcribe') return transcribe(key, f);
-    const job = await startExtract(key, f);
+    if (action === 'transcribe') return paid('transcribe', () => transcribe(key, f));
+    const pages = payer ? pagesOf(new Uint8Array(await f.arrayBuffer()), f.type) : undefined;
+    const job = await paid('document', () => startExtract(key, f), pages);
     s.jobs.add(job);
     return { job };
   }
   const body = await req.json();
   switch (action) {
     case 'connect-sarvam': {
+      // The shared key is the owner's to test. A signed-in user only learns whether one is set.
+      if (cloud) {
+        if (!key) throw new DisplayError('Unable to connect to Sarvam.', 503);
+        return info(s);
+      }
       try {
         const reply = await sarvam(key, 'v2/chat/completions', {
           model: 'sarvam-105b',
@@ -142,8 +274,11 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
     case 'plan': {
       const data = planning.parse(body);
       if (!key) return { ...localPlan(data.text), engine: 'local' };
+      if (await atLimit()) return { ...localPlan(data.text), engine: 'local', limited: true };
       return {
-        ...(await reason(key, data.text, data.history, data, data.doc, data.context)),
+        ...(await metered(payer, 'plan', () =>
+          reason(key, data.text, data.history, data, data.doc, data.context),
+        )),
         engine: 'sarvam',
       };
     }
@@ -167,13 +302,18 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
         })
         .strict()
         .parse(body.facts);
-      return workingStyle(key, facts, {
+      const cfg = {
         name: z.string().max(60).parse(body.name),
         language: languages.parse(body.language),
-      });
+      };
+      return paid('insight', () => workingStyle(key, facts, cfg));
     }
-    case 'speak':
-      return synthesize(key, text.parse(body.text), languages.parse(body.language));
+    case 'speak': {
+      const words = text.parse(body.text),
+        language = languages.parse(body.language),
+        style = z.enum(reminderStyles).optional().parse(body.style);
+      return paid('speak', () => synthesize(key, words, language, voiceOf(style)));
+    }
     case 'result': {
       const id = z.string().min(1).max(200).parse(body.job);
       if (!s.jobs.has(id)) throw new DisplayError('Document session expired.');
@@ -181,7 +321,9 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
     }
     case 'service': {
       const data = requestSchema.parse(body);
-      const owner = cloud && s.user && req.headers.get('x-kn-user') === s.user.id ? s.user.id : undefined;
+      // Anyone else, signed in or not, can only use a provider link.
+      const active = s.profile?.state === 'active';
+      const owner = cloud && active && s.user && req.headers.get('x-kn-user') === s.user.id ? s.user.id : undefined;
       const beforeAccept = async (offer: Offer) => {
         const connected = google.signedIn(s.google);
         if (connected || body.checkGoogle || body.account) {
@@ -220,6 +362,9 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
       const receipt = await sentReceipt(s.user?.id, z.uuid().parse(body.id));
       return { reply: await google.findReply(s.google, receipt) };
     }
+    case 'admin':
+      // For anyone else, and in local mode, this answers like an action that does not exist.
+      if (cloud && s.user && isAdmin(s.user.email)) return admin(body, s.user.id);
     default:
       throw new DisplayError('No such action.', 404);
   }
@@ -227,14 +372,31 @@ async function handle(action: string, req: NextRequest, s: Session, base: string
 // Single-instance pilot. Also configure per-client throttling at the HTTPS proxy.
 const logins: number[] = [],
   anonymousCalls: number[] = [];
-function limit(calls: number[], maximum: number) {
+function within(calls: number[], maximum: number) {
   const now = Date.now();
   while (calls.length && calls[0] <= now - 60000) calls.shift();
-  if (calls.length >= maximum) throw new DisplayError('Too many requests. Wait one minute and retry.', 429);
+  if (calls.length >= maximum) return false;
   calls.push(now);
+  return true;
 }
+function limit(calls: number[], maximum: number) {
+  if (!within(calls, maximum)) throw new DisplayError('Too many requests. Wait one minute and retry.', 429);
+}
+const month = 2592000;
 type Params = { params: Promise<{ action: string }> };
 export async function POST(req: NextRequest, { params }: Params) {
+  // Set on refusals too: a refreshed sign-in has already used up the browser's old cookie.
+  const cookies = new Map<string, { value: string; maxAge: number; secure: boolean }>();
+  const res = await respond(req, params, cookies);
+  for (const [name, { value, maxAge, secure }] of cookies)
+    res.cookies.set(name, value, { httpOnly: true, sameSite: 'lax', secure, path: '/api', maxAge });
+  return res;
+}
+async function respond(
+  req: NextRequest,
+  params: Params['params'],
+  cookies: Map<string, { value: string; maxAge: number; secure: boolean }>,
+) {
   try {
     const base = origin(req);
     if (req.headers.get('origin') !== base || req.headers.get('x-kalnahi') !== '1')
@@ -243,42 +405,62 @@ export async function POST(req: NextRequest, { params }: Params) {
     const { action } = await params;
     const now = Date.now();
     const cloud = isCloud();
-    for (const [k, v] of sessions)
-      if (now - v.updated > 4 * 3600000 || (v.user && v.user.expires <= now)) sessions.delete(k);
+    // An expired sign-in stays until it is idle, so a refresh can pick up its Google connection and jobs.
+    // Until then `live` keeps it from being used.
+    for (const [k, v] of sessions) if (now - v.updated > 4 * 3600000) sessions.delete(k);
+    const live = (v?: Session) => (v && (!v.user || v.user.expires > now) ? v : undefined);
     let id = req.cookies.get('knsid')?.value || '';
     if (action === 'login') {
       if (!cloud) throw new DisplayError('Sign-in is disabled.', 404);
       limit(logins, 20);
     }
-    const old = sessions.get(id);
+    const keep = (name: string, value: string, maxAge: number) =>
+      cookies.set(name, { value, maxAge, secure: cloud });
+    const remember = (session: Session, { refresh, ...user }: Signed) => {
+      session.user = user;
+      keep('knrt', refresh, month);
+    };
+    const create = (): Session => ({ updated: now, google: {}, jobs: new Set(), calls: [], saves: [] });
+    const stored = cloud && !['login', 'logout'].includes(action) && !live(sessions.get(id))?.user && req.cookies.get('knrt')?.value;
+    if (stored) {
+      const expired = sessions.get(id);
+      try {
+        const signed = await refresh(stored, req.headers, expired?.user?.id);
+        let session = expired;
+        if (session?.user?.id !== signed.id) {
+          session = create();
+          // Share the counters with the user's other sessions, so refreshing cannot reset the request limits.
+          const other = [...sessions.values()].find((v) => v.user?.id === signed.id);
+          if (other) Object.assign(session, { calls: other.calls, saves: other.saves });
+          sessions.delete(id);
+          id = randomUUID();
+        }
+        remember(session!, signed);
+        sessions.set(id, session!);
+        keep('knsid', id, 3600);
+      } catch (err) {
+        // Only a refusal ends the stored sign-in, and the person continues signed out. It outlives an outage.
+        if (!(err instanceof DisplayError) || err.status !== 401) throw signInDown();
+        keep('knrt', '', 0);
+      }
+    }
+    const old = live(sessions.get(id));
     const fresh = action === 'login' || !old;
-    const s: Session = fresh ? { updated: now, google: {}, jobs: new Set(), calls: [], saves: [] } : old!;
+    const s: Session = fresh ? create() : old!;
     s.updated = now;
-    const data = await handle(action, req, s, base);
-    const res = NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
+    const data = await handle(action, req, s, base, remember);
     if (action === 'login' || action === 'logout') sessions.delete(id);
     if (action === 'logout') {
-      res.cookies.set('knsid', '', {
-        path: '/api',
-        maxAge: 0,
-        httpOnly: true,
-        secure: cloud,
-        sameSite: 'lax',
-      });
+      keep('knsid', '', 0);
+      if (cloud) keep('knrt', '', 0);
     } else if (!cloud || s.user) {
       if (fresh) {
         id = randomUUID();
         sessions.set(id, s);
       }
-      res.cookies.set('knsid', id, {
-        httpOnly: true,
-        sameSite: 'lax',
-        secure: cloud,
-        path: '/api',
-        maxAge: cloud ? 3600 : 14400,
-      });
+      keep('knsid', id, cloud ? 3600 : 14400);
     }
-    return res;
+    return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     const e =
       err instanceof DisplayError

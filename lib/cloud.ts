@@ -19,10 +19,13 @@ export function isCloud() {
   return true;
 }
 
-const loginInput = z.object({ email: z.email().max(254), password: z.string().min(1).max(512) }).strict();
-export async function signIn(body: unknown) {
-  const input = loginInput.parse(body);
-  const res = await fetch(process.env.SUPABASE_URL + '/auth/v1/token?grant_type=password', {
+export type Signed = { id: string; email: string; expires: number; refresh: string };
+const address = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const codeInput = z.object({ email: address }).strict();
+export const loginInput = z.object({ email: address, token: z.string().regex(/^[0-9]{6}$/) }).strict();
+
+function auth(path: string, body: object) {
+  return fetch(process.env.SUPABASE_URL + '/auth/v1/' + path, {
     method: 'POST',
     redirect: 'error',
     cache: 'no-store',
@@ -31,28 +34,56 @@ export async function signIn(body: unknown) {
       apikey: process.env.SUPABASE_ANON_KEY!,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(input),
+    body: JSON.stringify(body),
   });
-  if (!res.ok) throw new DisplayError('Could not sign in. Check your pilot account and try again.', 401);
-  const result = z
-    .object({
-      user: z.object({
-        id: z.uuid(),
-        email: z.email(),
-        email_confirmed_at: z.string().min(1),
-      }),
-      expires_in: z.number().positive(),
-    })
-    .parse(await res.json());
+}
+
+const signedReply = z.object({
+  user: z.object({ id: z.uuid(), email: address, email_confirmed_at: z.string().min(1) }),
+  expires_in: z.number().positive(),
+  refresh_token: z.string().min(1),
+});
+async function signed(res: Response, rejected: string): Promise<Signed> {
+  // Only these mean the code or token was refused. Anything else is an outage, also 401, which is what
+  // Supabase answers when the project's API key is wrong.
+  if ([400, 403, 422].includes(res.status)) throw new DisplayError(rejected, 401);
+  const reply = signedReply.safeParse(res.ok ? await res.json() : undefined);
+  if (!reply.success) throw new DisplayError('Sign-in is unavailable right now. Try again shortly.', 503);
+  const { user, expires_in, refresh_token } = reply.data;
   return {
-    id: result.user.id,
-    email: result.user.email,
-    expires: Date.now() + 1000 * Math.min(3600, result.expires_in),
+    id: user.id,
+    email: user.email,
+    expires: Date.now() + 1000 * Math.min(3600, expires_in),
+    refresh: refresh_token,
   };
 }
 
+export async function sendCode(body: unknown): Promise<void> {
+  const { email } = codeInput.parse(body);
+  const res = await auth('otp', { email, create_user: true });
+  if (res.status === 429)
+    throw new DisplayError('Too many codes requested. Wait a minute and try again.', 429);
+  if (!res.ok) throw new DisplayError('The code could not be sent. Try again shortly.', 503);
+}
+
+export async function verifyCode(body: unknown) {
+  const { email, token } = loginInput.parse(body);
+  return signed(
+    await auth('verify', { type: 'email', email, token }),
+    'That code is wrong or has expired. Request a new one.',
+  );
+}
+
+// Throws a 401 only when Supabase refuses the token; an outage is a different status.
+export async function refreshSession(refreshToken: string) {
+  return signed(
+    await auth('token?grant_type=refresh_token', { refresh_token: refreshToken }),
+    'Session changed. Reload to sign in again.',
+  );
+}
+
 export async function database<T>(
-  table: 'kn_workspaces' | 'kn_reminders' | 'kn_actions',
+  table: 'kn_workspaces' | 'kn_reminders' | 'kn_actions' | 'kn_profiles' | 'kn_usage',
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   query: Record<string, string>,
   body?: object,
