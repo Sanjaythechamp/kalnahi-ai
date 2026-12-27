@@ -32,6 +32,15 @@ export function talkSnapshot(items: Item[], aboutId: string) {
   return { about: about && view(about, 1), others: rest.map((i, n) => view(i, n + 2)), ids };
 }
 
+export const unreachable = 'kalNahi AI is not reachable. Check the microphone permission and your connection.';
+// What a call does when a turn fails for the nth time in a row: try once more, or stop and say why. Trying
+// again cannot help when the server refused the person, and only its own words say what to do.
+export function afterFailure(error: unknown, failures: number): { retry: boolean; message: string } {
+  if (error instanceof Error && 'status' in error && [401, 403, 429].includes(Number(error.status)))
+    return { retry: false, message: error.message };
+  return { retry: failures < 2, message: unreachable };
+}
+
 const isDate = (s: string) => /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);
 const isTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
 type Draft = { reply: string; actions: Action[]; engine: string };
@@ -46,12 +55,16 @@ export function applyTalk<W extends { items: Item[]; chat: { role: 'user' | 'ass
   let items = old.items;
   for (const change of reply.changes) {
     const item = items.find((i) => i.id === ids[change.ref]);
-    if (!item || item.kind !== 'task' || item.status !== 'open') continue;
+    if (!item || item.kind !== 'task' || (item.status !== 'open' && item.status !== 'done')) continue;
     let patch: Partial<Item>;
-    if (change.op === 'done') patch = { status: 'done', finished: opts.now, due: '' };
-    else if (!isDate(change.date)) continue;
+    if (change.op === 'done') {
+      if (item.status !== 'open') continue;
+      patch = { status: 'done', finished: opts.now, due: '' };
+    } else if (!isDate(change.date)) continue;
     else
       patch = retimed({
+        // Moving a finished task reopens it: a wrong "done" during the call is put right this way.
+        ...(item.status === 'done' ? { status: 'open' as const, finished: undefined } : {}),
         date: change.date,
         time: isTime(change.time) ? change.time : '',
         due: change.date,

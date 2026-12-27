@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlarmClock, Mic, MicOff, Phone, PhoneOff, Volume1, Volume2 } from 'lucide-react';
 import { clock, pretty, type Item, type Settings } from '../lib/core';
 import { RING_SECONDS } from '../lib/ring';
-import { talkSnapshot, type TalkReply } from '../lib/talk';
+import { afterFailure, talkSnapshot, unreachable, type TalkReply } from '../lib/talk';
 import { api } from './inputs';
 import { personalAudio } from './PersonalVoice';
 import { listenOnce, ringtone } from './talkAudio';
@@ -28,6 +28,7 @@ export default function Talk(props: {
   const [status, setStatus] = useState<'Thinking…' | 'Speaking…' | 'Listening…'>('Thinking…');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [seconds, setSeconds] = useState(0);
+  const [reason, setReason] = useState('');
   const [muted, setMuted] = useState(false);
   const [loud, setLoud] = useState(true);
   // The conversation loop outlives renders, so it reads the latest props and switches from here.
@@ -85,7 +86,11 @@ export default function Talk(props: {
           new Promise<undefined>((resolve) => setTimeout(resolve, 3000)),
         ]);
         if (!audio && !signal.aborted) {
-          const spoken = await api<{ audio: string }>('speak', { text: out.say, language: cfg.language });
+          const spoken = await api<{ audio: string }>('speak', {
+            text: out.say,
+            language: cfg.language,
+            style: cfg.reminderStyle,
+          });
           audio = new Audio('data:audio/wav;base64,' + spoken.audio);
         }
       } else if (out.audio) audio = new Audio('data:audio/wav;base64,' + out.audio);
@@ -135,10 +140,12 @@ export default function Talk(props: {
           if (clip) form.append('file', clip);
           out = await api<Heard>('talk', form);
           failures = 0;
-        } catch {
+        } catch (e) {
           if (signal.aborted) return;
-          if (++failures >= 2) return setStage('down');
-          continue;
+          const next = afterFailure(e, ++failures);
+          if (next.retry) continue;
+          setReason(next.message);
+          return setStage('down');
         }
         if (signal.aborted) return;
         if (out.silent) quiet++;
@@ -166,8 +173,9 @@ export default function Talk(props: {
               muted: () => live.current.muted,
             });
           } catch {
-            if (!signal.aborted) setStage('down');
-            return;
+            if (signal.aborted) return;
+            setReason(unreachable);
+            return setStage('down');
           }
           if (signal.aborted) return;
           if (!clip) quiet++;
@@ -260,7 +268,7 @@ export default function Talk(props: {
           <h2>{item.title}</h2>
           {when && <p className="talk-when">Planned for {when}</p>}
           <p className="talk-about" role="alert">
-            kalNahi AI is not reachable. Check the microphone permission and your connection.
+            {reason}
           </p>
           <div className="talk-keys">
             <button

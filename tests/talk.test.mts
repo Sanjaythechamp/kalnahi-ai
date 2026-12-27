@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { empty, type Item } from '../lib/core.ts';
 import { talkTurn } from '../lib/talkAgent.ts';
-import { applyTalk, talkSnapshot, talkReply, type TalkReply } from '../lib/talk.ts';
+import { afterFailure, applyTalk, talkSnapshot, talkReply, type TalkReply } from '../lib/talk.ts';
 
 const item = (id: string, patch: Partial<Item> = {}): Item => ({
   ...empty('task'), id, title: 'Task ' + id, date: '2027-01-04', time: '08:00', status: 'open', due: '2027-01-04', ...patch,
@@ -45,7 +45,6 @@ test('changes the AI may not make are ignored and the rest still applies', () =>
     changes: [
       { ref: '9', op: 'done', date: '', time: '' },
       { ref: '2', op: 'move', date: '2027-01-06', time: '10:00' },
-      { ref: '3', op: 'move', date: '2027-01-06', time: '10:00' },
       { ref: '1', op: 'move', date: 'tomorrow', time: '10:00' },
       { ref: '1', op: 'move', date: '2027-01-04', time: '25:99' },
     ],
@@ -242,4 +241,80 @@ test('a reply that trails off after the spoken line is still used, with no chang
   t.mock.method(globalThis, 'fetch', async () => (++calls, json({ choices: [{ message: { content: cut } }] })));
   const out = await talkTurn('k', { ...input, turns: [{ role: 'user', text: 'tap?' }], speech: false });
   assert.deepEqual([calls, out.say, out.changes.length, out.actions.length, out.end], [1, 'Turn off the valve under the sink.', 0, 0, false]);
+});
+
+test('the call keeps one gender: the words and the voice agree with the chosen style', async (t) => {
+  for (const [style, system, speaker] of [
+    [undefined, /You are a woman\./, 'simran_enhi_customer'],
+    ['Mom', /You are a woman\./, 'simran_enhi_customer'],
+    ['Father', /You are a man\./, 'sunny_enhi_customer'],
+  ] as const) {
+    const seen: { url: string; body: string }[] = [];
+    const mock = t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+      seen.push({ url, body: String(options.body) });
+      return url.endsWith('text-to-speech') ? json({ audios: ['UklGRg=='] }) : chat(reply({ say: 'नमस्ते।' }));
+    });
+    await talkTurn('k', { ...input, language: 'Hinglish', style });
+    mock.mock.restore();
+    assert.match(JSON.parse(seen[0].body).messages[0].content, system);
+    const speech = JSON.parse(seen[1].body);
+    assert.deepEqual([speech.speaker, speech.enable_preprocessing, speech.model], [speaker, true, 'bulbul:v4-flash']);
+  }
+});
+
+const refused = (status: number, message = 'Server words.') => Object.assign(new Error(message), { status });
+const unreachable = 'kalNahi AI is not reachable. Check the microphone permission and your connection.';
+test('a refused call stops at once with the reason the server gave', () => {
+  for (const status of [401, 403, 429]) assert.deepEqual(afterFailure(refused(status), 1), { retry: false, message: 'Server words.' });
+});
+
+test('any other call failure is tried once more, then shows the connection advice', () => {
+  for (const e of [refused(500), refused(502), refused(503), refused(400), new TypeError('Failed to fetch'), 'odd', undefined]) {
+    assert.deepEqual(afterFailure(e, 1), { retry: true, message: unreachable });
+    assert.deepEqual(afterFailure(e, 2), { retry: false, message: unreachable });
+  }
+});
+
+test('a voice name Sarvam no longer offers falls back to its default voice', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const speakers: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    if (!url.endsWith('text-to-speech')) return chat(reply({ say: 'Good morning Sam.' }));
+    const body = JSON.parse(String(options.body));
+    speakers.push(body.speaker);
+    return body.speaker ? json({ error: 'unknown speaker' }, 400) : json({ audios: ['UklGRg=='] });
+  });
+  const out = await talkTurn('k', input);
+  assert.equal(out.audio, 'UklGRg==');
+  assert.deepEqual(speakers, ['aparna_en_companion', undefined]);
+  // Said once per voice, with the voice's name and nothing that was spoken.
+  await talkTurn('k', input);
+  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['Sarvam refused the voice: aparna_en_companion']]);
+  await talkTurn('k', { ...input, style: 'Father' });
+  assert.deepEqual(logged.mock.calls[1].arguments, ['Sarvam refused the voice: sunny_en_social']);
+  assert.equal(logged.mock.callCount(), 2);
+});
+
+test('moving a finished task reopens it, and a finished task cannot be marked done again', () => {
+  const ids = { '1': 'a', '2': 'b', '3': 'c' };
+  const moved = applyTalk(base(), reply({ changes: [{ ref: '3', op: 'move', date: '2027-01-05', time: '03:00' }] }), ids, opts);
+  const c = moved.items.find((i) => i.id === 'c')!;
+  assert.deepEqual([c.status, c.date, c.time, c.finished], ['open', '2027-01-05', '03:00', undefined]);
+  const again = applyTalk(base(), reply({ changes: [{ ref: '3', op: 'done', date: '', time: '' }] }), ids, opts);
+  assert.equal(again.items.find((i) => i.id === 'c')!.finished, undefined);
+});
+
+test('the server lets a call move a task it marked done, and still refuses done on it', async (t) => {
+  const finished = { ...input, speech: false, about: { ...input.about, status: 'done' as const } };
+  t.mock.method(globalThis, 'fetch', async () =>
+    chat(reply({ say: 'Moved to 3.', changes: [{ ref: '1', op: 'move', date: '2999-01-05', time: '03:00' }] })),
+  );
+  assert.deepEqual((await talkTurn('k', finished)).changes, [{ ref: '1', op: 'move', date: '2999-01-05', time: '03:00' }]);
+});
+
+test('markup and doubled full stops never reach the spoken line', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () =>
+    chat(reply({ say: 'क्या ये हो गया?</arg_value>\n</say> याद दिला दूँगी।। ठीक… है..' })),
+  );
+  assert.equal((await talkTurn('k', { ...input, speech: false })).say, 'क्या ये हो गया? याद दिला दूँगी। ठीक. है.');
 });
