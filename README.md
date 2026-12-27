@@ -1,6 +1,6 @@
 # kalNahi AI
 
-For account sign-in, scheduled review reminders, usage tracking, durable Google receipts, live checks and cross-device service links, see [Cloud pilot](CLOUD-PILOT.md). The local release instructions below apply when the cloud settings are blank.
+kalNahi can also run as a cloud version for other people. There, each person signs in with a 6-digit code sent to their email (no password) and waits until the owner approves the account. The server records what each account's AI requests are estimated to cost, stops that account's paid AI features at a daily limit, and gives the owner an `/admin` page to approve, turn off and limit accounts. The cloud version also adds scheduled review reminders, durable Google receipts and service links that work across devices. Setup steps are in [Cloud pilot](CLOUD-PILOT.md). The instructions below are for local mode, which applies when the four cloud settings are blank: it has no sign-in, no admin page and no usage records on the server.
 
 A voice and text assistant for coordinating work and household errands. One request can produce several editable actions. Every outgoing email and Google Calendar write has a separate review step.
 
@@ -22,9 +22,13 @@ Open [kalNahi AI on this computer](http://127.0.0.1:3210/). Use the same hostnam
 
 For development use `npm.cmd run dev` instead of `npm.cmd start`. Both use port 3210. Stop the current process before rebuilding or switching modes. An actively running server has an in-memory connection session. Restarting it clears temporary API credentials.
 
+### Windows desktop app
+
+Double-click `kalNahi.cmd` (or a shortcut to it). It rebuilds when the code changed, starts the server in the background and opens kalNahi in its own window, using Chrome when installed and Edge otherwise. The window shares its saved tasks with that browser's normal tabs on the same address. Closing the window leaves the server running; `kalNahi.cmd stop` stops it. The server log is `.kalnahi/app.log`. Stop `npm.cmd run dev` first if it is running, since both use port 3210.
+
 ## First run without credentials
 
-1. Choose **Follow up and block time**. Review the wording, then send the request to the local planner. The sample address uses example.com. Leave it as a draft.
+1. Open the menu button and choose **Try an example** under **Quick actions**. Review the wording, then send the request to the local planner. The sample address uses example.com. Leave it as a draft.
 2. Review the two actions. Change the date, time or recipient. Approve the plan. Open **Tasks** to see one draft and one local calendar block.
 3. Open **Chat → RO service**. Submit the example and approve the service request.
 4. Select **Open provider view**. The second tab acts as an independent provider on this computer. Open requests refresh while the owner tab is visible. Pick the same time as the saved focus block and quote ₹350.
@@ -39,7 +43,7 @@ Set `SARVAM_API_KEY` in the server environment or the project's private `.env.lo
 
 | Feature | Use it | Integration |
 | --- | --- | --- |
-| Speech input | Voice → Record or Upload clip → Check your request | [Saaras v4](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) with language detection and code mixing. Recording stops at 28 seconds. |
+| Speech input | Microphone button on the home screen (records in place; press it again to stop, then correct the text in the box and send). For a saved recording: **+** → **Upload a voice clip** → **Upload clip** → Check your request | [Saaras v4](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) with language detection and code mixing. Recording stops at 28 seconds. |
 | Structured plan | Submit a request by voice or text | [Sarvam 105B](https://docs.sarvam.ai/api/token-factory/chat-completions) through the v2 API. The server validates the schema before review. |
 | Spoken reply | Press Listen on an assistant response | [Bulbul v4 Flash](https://docs.sarvam.ai/api-reference/text-to-speech/convert). Choose English, Hindi or Hinglish in Settings. |
 | Service plan | + → Read an agreement or invoice → Extract | [Document AI](https://docs.sarvam.ai/doc-ai/extract/overview) accepts one PDF, JPEG or PNG under 5 MB. Check source wording before relying on the result. |
@@ -50,11 +54,11 @@ Example for voice testing
 
 Check the transcript, fill in the missing address, and correct the time if needed. Try a request with a different name, duration and date to verify live planning. A failed model call should leave the request available for editing. It must never be treated as a successful action.
 
-**Data and cost** · Sarvam calls consume credits. See [current prices](https://www.sarvam.ai/api-pricing). No automatic credit purchases are implemented. ₹500 is the project budget, not a software-enforced spending cap. Each live planning request sends the current instruction, display name, selected language, up to six recent chat messages, available busy-time context and any attached evidence fields. Completed recordings and documents go to Sarvam for processing. For a trial use short clips and a redacted single page. Detach evidence before unrelated requests.
+**Data and cost** · Sarvam calls consume credits. See [current prices](https://www.sarvam.ai/api-pricing). No automatic credit purchases are implemented. ₹500 is the project budget, not a software-enforced spending cap. The cloud version has a daily limit for each account (₹25 unless the owner changes it), worked out from estimated costs, but nothing limits the total across all accounts or days. Local mode has no limit. Each live planning request sends the current instruction, display name, selected language, up to six recent chat messages, available busy-time context and any attached evidence fields. Completed recordings and documents go to Sarvam for processing. For a trial use short clips and a redacted single page. Detach evidence before unrelated requests.
 
 ## Optional Gmail and Google Calendar
 
-On **Today**, choose **Draft email**, enter the recipient and message, and review the draft. **Open in email app** opens a compose window when Gmail is disconnected. To send directly from kalNahi with a receipt, connect Google using the steps below.
+Open the menu, choose **Draft email** under **Quick actions**, enter the recipient and message, and review the draft. **Open in email app** opens a compose window when Gmail is disconnected. To send directly from kalNahi with a receipt, connect Google using the steps below.
 
 1. Enable Gmail API and Google Calendar API in a Google Cloud project. Configure the [OAuth consent screen](https://developers.google.com/workspace/guides/configure-oauth-consent) with your demo account as a test user.
 2. Create a **Web application** client. Add `http://127.0.0.1:3210/api/callback` as an exact authorized redirect URI. Keep Google secrets out of the browser.
@@ -65,7 +69,7 @@ The app requests identity, [Gmail send](https://developers.google.com/workspace/
 
 ## WhatsApp
 
-On **Today**, select **Draft WhatsApp**. Enter the full phone number with its country code and the message, then approve the draft. **Open in WhatsApp** opens that conversation with the text filled in. Press **Send** inside WhatsApp. Back in kalNahi, you can mark the message as sent yourself. You can also start from Chat with a request such as “WhatsApp +1 202-555-0142 saying I'll call at six.” Use a number you control for a real test.
+Open the menu and select **Draft WhatsApp** under **Quick actions**. Enter the full phone number with its country code and the message, then approve the draft. **Open in WhatsApp** opens that conversation with the text filled in. Press **Send** inside WhatsApp. Back in kalNahi, you can mark the message as sent yourself. You can also start from Chat with a request such as “WhatsApp +1 202-555-0142 saying I'll call at six.” Use a number you control for a real test.
 
 ## kalNahi calls
 
