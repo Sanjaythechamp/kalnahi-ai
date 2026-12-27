@@ -20,6 +20,7 @@ import {
   Check,
   Settings2,
   Sparkles,
+  BookOpen,
   Menu,
   ShieldCheck,
   TrendingUp,
@@ -495,6 +496,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   const [ringNow, ringTick] = useState(Date.now());
   const [talking, talk] = useState<{ id: string; start: 'ringing' | 'answered'; at: number }>();
   const draftedInCall = useRef(false);
+  // The writer's own email before Improve with AI replaced it, kept for Undo while that improved text is shown.
+  const [unimproved, setUnimproved] = useState<{ title: string; details: string; after: string }>();
   const reminded = useRef(new Set<string>());
   const anyRing = items.some(bell.canRing);
   const ringReady = ready && !provider.length;
@@ -1105,6 +1108,16 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             <h2>Quick actions</h2>
           </div>
           <div className="card">
+            <a className="row" href="/guide">
+              <span className="glyph">
+                <BookOpen />
+              </span>
+              <div>
+                <h3>App guide</h3>
+                <small>See how to use kalNahi, screen by screen</small>
+              </div>
+              <ChevronRight className="i" />
+            </a>
             <button className="row" onClick={() => create('email')}>
               <Symbol kind="email" />
               <div>
@@ -2028,6 +2041,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     const whatsappDraft = i.kind === 'whatsapp' && i.status === 'draft';
     const whatsapp = whatsappDraft && whatsappUrl(i.recipient, i.details);
     const reelDraft = i.kind === 'instagram' && i.status === 'draft';
+    // A reminder to send an email leads to that email.
+    const linkedMail = i.mail ? items.find((m) => m.id === i.mail && m.kind === 'email') : undefined;
     const mailto = sendable && !link.google && emailOk(i.recipient)
       ? 'mailto:' + encodeURIComponent(i.recipient).replace('%40', '@') +
         '?subject=' + encodeURIComponent(i.title) + '&body=' + encodeURIComponent(i.details)
@@ -2045,6 +2060,11 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           <strong>To {i.kind === 'instagram' ? '@' + i.recipient : i.recipient}</strong>
         )}
         {i.details && <p className="text">{i.details}</p>}
+        {linkedMail && (
+          <button className="secondary" onClick={() => details(linkedMail)}>
+            Open the email: {linkedMail.title}
+          </button>
+        )}
         {i.kind === 'service' && w.doc && (
           <details>
             <summary>Check attached evidence · {w.doc.name}</summary>
@@ -2262,6 +2282,9 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           <button aria-label="kalNahi home" onClick={() => go('Today')}>
             <Brand />
           </button>
+          <a className="guide-link" href="/guide">
+            <BookOpen /> Guide
+          </a>
           <button className="avatar" aria-label="Settings" onClick={() => view('settings')}>
             {cfg.name.trim().slice(0, 1).toUpperCase() || <Settings2 />}
           </button>
@@ -2480,6 +2503,42 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
                   max={1600}
                   update={(details) => edit({ ...editing, details })}
                 />
+              )}
+              {editing.kind === 'email' && (
+                <div className="improve">
+                  <button
+                    className="secondary"
+                    disabled={!!busy || !editing.details.trim()}
+                    onClick={() =>
+                      link.sarvam
+                        ? void run('Improving your email…', async () => {
+                            const before = { title: editing.title, details: editing.details };
+                            const better = await api<{ title: string; details: string }>('improve', before);
+                            if (better.details.trim() === before.details.trim() && better.title === before.title)
+                              return tell('It already reads well. Nothing was changed.');
+                            setUnimproved({ ...before, after: better.details });
+                            edit({ ...editing, ...better });
+                            tell('Improved. Read it before you save. Undo brings your own text back.');
+                          })
+                        : problem('Improve with AI needs Sarvam connected.')
+                    }
+                  >
+                    <Sparkles /> Improve with AI
+                  </button>
+                  {unimproved && unimproved.after === editing.details && (
+                    <button
+                      className="link"
+                      onClick={() => {
+                        edit({ ...editing, title: unimproved.title, details: unimproved.details });
+                        setUnimproved(undefined);
+                        tell('Your own text is back.');
+                      }}
+                    >
+                      Undo
+                    </button>
+                  )}
+                  <small>Improves the wording only. It does not add facts or send anything.</small>
+                </div>
               )}
               {isMessage(editing.kind) && <SendTime item={editing} change={(v) => edit({ ...editing, ...v })} />}
               <button

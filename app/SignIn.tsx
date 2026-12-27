@@ -59,6 +59,9 @@ export function SignIn(props: Props) {
       </section>
       <div className="signin-side">
         <Step key={step} {...props} />
+        <a className="link signin-guide" href="/guide">
+          New here? See how kalNahi works
+        </a>
       </div>
     </main>
   );

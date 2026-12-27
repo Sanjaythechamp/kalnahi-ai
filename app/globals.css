@@ -1743,6 +1743,78 @@ dialog.talk::backdrop {
     opacity: 0.25;
   }
 }
+.talk-mail {
+  width: min(100%, 420px);
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: #ffffff1f;
+  color: #fff;
+  text-align: left;
+}
+.talk-mail p {
+  margin: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.talk-mail svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--ember);
+}
+.talk-mail span {
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.talk-mail b {
+  display: block;
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.talk-mail div {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+.talk-mail a {
+  flex: 1;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  background: var(--ember);
+  color: #11131a;
+}
+.talk-mail a + a {
+  background: #ffffff2b;
+  color: #fff;
+}
+.talk-mail a:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.talk-mail pre {
+  margin: 10px 0 6px;
+  max-height: 22vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.talk-mail small {
+  font-size: 12px;
+  opacity: 0.8;
+}
 .talk-keys {
   margin-top: auto;
   padding-top: 14px;
@@ -2533,5 +2605,234 @@ main:has(.home) {
   .admin-errors td:nth-child(3),
   .admin-errors td:nth-child(4) {
     justify-self: end;
+  }
+}
+
+.improve {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.improve .secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.improve .secondary svg {
+  width: 18px;
+  height: 18px;
+  color: var(--ember);
+}
+.improve small {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
+/* The way to the guide stays in the header, with its name on it, so a new user never has to hunt for help. */
+.guide-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 19px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.guide-link svg {
+  width: 17px;
+  height: 17px;
+  color: var(--ember);
+}
+.signin-guide {
+  justify-self: center;
+  align-self: start;
+  min-height: 32px;
+}
+.guide main {
+  width: min(var(--max), 92%);
+  margin: 28px auto 80px;
+}
+.guide h1 {
+  color: var(--ink);
+  font-size: clamp(30px, 5vw, 44px);
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+.guide-lead {
+  max-width: 62ch;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.5;
+}
+.guide-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.guide-back svg {
+  width: 17px;
+  height: 17px;
+}
+.guide-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 24px 0 8px;
+}
+.guide-jump a {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: none;
+}
+.guide-chapter {
+  display: grid;
+  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
+  gap: 24px 48px;
+  align-items: start;
+  padding: 44px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 28px;
+  scroll-margin-top: 80px;
+}
+.guide-shot {
+  position: relative;
+  width: 100%;
+  border-radius: 28px;
+  overflow: hidden;
+  background: var(--card);
+  box-shadow: 0 0 0 6px var(--ink), var(--low);
+  margin: 6px;
+  width: calc(100% - 12px);
+}
+.guide-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.guide-spot {
+  position: absolute;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: 0 0 0 2px #ff5a3680;
+  cursor: pointer;
+}
+.guide-spot b,
+.guide-text ol b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ember);
+  color: #11131a;
+  font-size: 13px;
+  font-weight: 700;
+  flex: none;
+}
+.guide-spot b {
+  position: absolute;
+  top: -10px;
+  left: -8px;
+  box-shadow: 0 0 0 2px #fff;
+}
+.guide-spot[aria-pressed='true'] {
+  background: #ff5a3633;
+  box-shadow: 0 0 0 3px var(--ember);
+}
+.guide-step {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.guide-text h2 {
+  color: var(--ink);
+  margin: 4px 0 10px;
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+.guide-text > p {
+  color: var(--muted);
+  line-height: 1.5;
+  max-width: 58ch;
+}
+.guide-text ol {
+  display: grid;
+  gap: 6px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.guide-text ol button {
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  text-align: left;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.guide-text ol button[aria-pressed='true'] {
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.guide-text ol strong {
+  display: block;
+}
+.guide-text ol span {
+  color: var(--muted);
+}
+.guide-text ol strong {
+  color: var(--ink);
+}
+.guide-text ul {
+  display: grid;
+  gap: 10px;
+  margin: 20px 0 0;
+  padding: 18px 18px 18px 36px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  line-height: 1.5;
+}
+.guide-end {
+  margin-top: 28px;
+  text-align: center;
+}
+.guide-end a {
+  display: inline-block;
+  text-decoration: none;
+}
+@media (max-width: 760px) {
+  .guide-chapter {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide-shot {
+    max-width: 340px;
+    justify-self: center;
+  }
+  .guide-back {
+    padding: 9px 12px;
+  }
+}
+@media (max-width: 420px) {
+  .guide-link {
+    padding: 0 11px;
   }
 }
