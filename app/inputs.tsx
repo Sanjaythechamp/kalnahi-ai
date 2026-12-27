@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Mic,
-  Square,
   Upload,
   AudioLines,
   Trash2,
   ChevronDown,
 } from "lucide-react";
-import { Brand, Orb, Symbol } from "./ui";
+import { Brand, Symbol } from "./ui";
 import ContactChoice from "./ContactChoice";
 import {
   type Action,
@@ -39,6 +37,7 @@ export class ClientError extends Error {
 }
 import { currentUser } from "./identity";
 import { recordUsage } from "../lib/usage";
+import { useRecorder } from "./useRecorder";
 export async function api<T>(path: string, data: object = {}): Promise<T> {
   const user = currentUser();
   const response = await performRequest<T>(path, data);
@@ -53,6 +52,7 @@ async function performRequest<T>(path: string, data: object): Promise<T> {
     headers: {
       "x-kn-user": currentUser() || "",
       "x-kalnahi": "1",
+      "x-kn-app": process.env.NEXT_PUBLIC_KN_VERSION || "",
       ...(form ? {} : { "Content-Type": "application/json" }),
     },
     body: form ? data : JSON.stringify(data),
@@ -484,124 +484,35 @@ export function Voice({
   local: () => void;
   seed: string;
 }) {
-  const rec = useRef<MediaRecorder | null>(null),
-    closed = useRef(false);
-  const [mode, setMode] = useState<
-    "idle" | "requesting" | "live" | "loading" | "review"
-  >("idle");
   const [text, setText] = useState(""),
-    [err, error] = useState(""),
-    [elapsed, seconds] = useState(0);
+    [review, reviewing] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    closed.current = false;
-    return () => {
-      closed.current = true;
-      if (rec.current) {
-        rec.current.onstop = null;
-        rec.current.stream.getTracks().forEach((t) => t.stop());
-        rec.current = null;
-      }
-    };
-  }, []);
-  useEffect(() => {
-    if (mode !== "live") return;
-    const timer = setInterval(() => seconds((n) => n + 1), 1000);
-    return () => clearInterval(timer);
-  }, [mode]);
-  useEffect(() => {
-    if (elapsed >= 28 && rec.current?.state === "recording") rec.current.stop();
-  }, [elapsed]);
-  async function upload(f: File) {
-    error("");
-    setMode("loading");
-    try {
-      if (f.size > 5242880 || !f.size)
-        throw Error("Choose a nonempty clip under 5 MB.");
-      const form = new FormData();
-      form.append("file", f);
-      const { text } = await api<{ text: string }>("transcribe", form);
-      setText(text);
-      setMode("review");
-    } catch (e) {
-      error(errorOf(e));
-      setMode("idle");
-    }
-  }
-  async function record() {
-    error("");
-    setMode("requesting");
-    seconds(0);
-    let stream: MediaStream | undefined;
-    try {
-      if (
-        !navigator.mediaDevices?.getUserMedia ||
-        typeof MediaRecorder === "undefined"
-      )
-        throw Error("Try uploading a short audio clip instead.");
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (closed.current) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
-      const mimeType = [
-        "audio/webm;codecs=opus",
-        "audio/mp4",
-        "audio/ogg;codecs=opus",
-      ].find((t) => MediaRecorder.isTypeSupported(t));
-      const recorder = new MediaRecorder(
-        stream,
-        mimeType ? { mimeType } : undefined,
-      );
-      rec.current = recorder;
-      const parts: Blob[] = [];
-      recorder.ondataavailable = (e) => {
-        if (e.data.size) parts.push(e.data);
-      };
-      recorder.onstop = () => {
-        recorder.stream.getTracks().forEach((t) => t.stop());
-        rec.current = null;
-        if (!closed.current)
-          void upload(
-            new File(parts, "audio", { type: recorder.mimeType.split(";")[0] }),
-          );
-      };
-      recorder.start();
-      setMode("live");
-    } catch (e) {
-      stream?.getTracks().forEach((t) => t.stop());
-      error(
-        "Microphone unavailable. You can upload a clip or type your request.",
-      );
-      setMode("idle");
-    }
-  }
+  const { state, error, upload } = useRecorder((heard) => {
+    setText(heard);
+    reviewing(true);
+  });
+  const idle = state === "idle" && !review;
   return (
-    <div className={"voicebody " + (mode === "live" ? "live" : "")}>
-      <Orb />
+    <div className="voicebody">
       <div className="eyebrow">
         <AudioLines />
         {connected ? "Saaras v4 · " + language : "Voice"}
       </div>
       <h1>
-        {
-          {
-            idle: "What can I take care of?",
-            requesting: "Waiting for microphone…",
-            live: "Listening · " + elapsed + "s",
-            loading: "Transcribing…",
-            review: "Check your request",
-          }[mode]
-        }
+        {review
+          ? "Check your request"
+          : idle
+            ? "Upload a voice clip"
+            : "Transcribing…"}
       </h1>
-      {mode === "idle" && (
+      {idle && (
         <p className="muted">
           {connected
             ? "Speak in Hindi, English or a mix of both."
             : "Voice transcription is currently unavailable. You can still type your request."}
         </p>
       )}
-      {mode === "review" && (
+      {review && (
         <textarea
           rows={3}
           className="editbox"
@@ -611,44 +522,30 @@ export function Voice({
           onChange={(e) => setText(e.target.value)}
         />
       )}
-      {err && (
+      {error && (
         <div className="error" role="alert">
-          {err}
+          {error}
         </div>
       )}
       <div className="actions">
-        {mode === "idle" &&
+        {idle &&
           (connected ? (
-            <>
-              <button className="primary" onClick={record}>
-                <Mic />
-                Record
-              </button>
-              <button className="chip" onClick={() => file.current?.click()}>
-                <Upload />
-                Upload clip
-              </button>
-            </>
+            <button className="primary" onClick={() => file.current?.click()}>
+              <Upload />
+              Upload clip
+            </button>
           ) : (
-            <>
-              <button
-                className="chip"
-                onClick={() => {
-                  setText(seed);
-                  setMode("review");
-                }}
-              >
-                Try text
-              </button>
-            </>
+            <button
+              className="chip"
+              onClick={() => {
+                setText(seed);
+                reviewing(true);
+              }}
+            >
+              Try text
+            </button>
           ))}
-        {mode === "live" && (
-          <button className="primary" onClick={() => rec.current?.stop()}>
-            <Square />
-            Stop and transcribe
-          </button>
-        )}
-        {mode === "review" && (
+        {review && (
           <>
             <button
               className="primary"
@@ -657,7 +554,7 @@ export function Voice({
             >
               Create plan
             </button>
-            <button className="chip" onClick={() => setMode("idle")}>
+            <button className="chip" onClick={() => reviewing(false)}>
               Start over
             </button>
           </>
@@ -670,20 +567,17 @@ export function Voice({
         accept="audio/webm,audio/mp4,audio/mpeg,audio/ogg,audio/wav"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) void upload(f);
+          if (f) upload(f);
           e.target.value = "";
         }}
       />
-      {mode === "idle" && (
+      {idle && (
         <button className="link" onClick={local}>
           Type instead
         </button>
       )}
       {connected && (
-        <small className="note">
-          Recording stops at 28 seconds. Completed clips go to Sarvam. Closing
-          while recording discards the clip.
-        </small>
+        <small className="note">Clips go to Sarvam.</small>
       )}
     </div>
   );

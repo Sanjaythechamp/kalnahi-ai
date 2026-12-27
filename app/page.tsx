@@ -2,13 +2,12 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  Sun,
-  Moon,
   House,
   MessageCircle,
   CalendarDays,
   ListChecks,
   AudioLines,
+  Square,
   ArrowUp,
   Plus,
   FileText,
@@ -20,21 +19,16 @@ import {
   Volume2,
   Check,
   Settings2,
-  Mail,
   Sparkles,
   Menu,
-  Mic,
-  Keyboard,
-  Clock,
-  CircleCheck,
+  ShieldCheck,
   TrendingUp,
   LifeBuoy,
   Users,
   Trash2,
   Send,
-  Clapperboard,
 } from 'lucide-react';
-import { Brand, Modal, Orb, Schedule, Symbol, Rows, summary, download } from './ui';
+import { Brand, Modal, Schedule, Symbol, Rows, summary, download } from './ui';
 import {
   api,
   ClientError,
@@ -62,6 +56,9 @@ import { patterns, patternFacts, localSummary, recoveryDates, sampleItems, hourL
 // The missed-calls review is switched off for now. Its panel stays so it can be linked again.
 import Calls, { useCallReview } from './Calls';
 import Talk, { type TalkResult } from './Talk';
+import Home, { micLabels } from './Home';
+import { useRecorder } from './useRecorder';
+import { clockOf, joinSpoken } from '../lib/home';
 import * as bell from '../lib/ring';
 import { chime } from './talkAudio';
 import { applyTalk, type TalkReply } from '../lib/talk';
@@ -104,7 +101,7 @@ import {
   outsideWindow,
 } from '../lib/core';
 
-type Draft = Plan & { engine: string };
+type Draft = Plan & { engine: string; limited?: true };
 
 type Workspace = {
   items: Item[];
@@ -135,7 +132,7 @@ const filterChoices = ['All', 'Pending', 'Needs you', 'In progress', 'Done'] as 
 const titles = {
   settings: 'Assistant settings',
   review: 'Review your plan',
-  voice: 'Voice',
+  voice: 'Upload a voice clip',
   detail: 'Task details',
   document: 'Document evidence',
   add: 'Add to your day',
@@ -177,8 +174,7 @@ const strip = (a: Action): Action => ({
 
 function readWorkspace(): Workspace {
   const text = localStorage.getItem(key);
-  if (!text)
-    return { ...initial, cfg: { ...initial.cfg, dark: matchMedia('(prefers-color-scheme:dark)').matches } };
+  if (!text) return initial;
   return JSON.parse(text);
 }
 import { Access, useCloudSave, type Account } from './Account';
@@ -231,8 +227,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     'Approve ' + (draft?.actions.length || 0) + ' action' + (draft?.actions.length === 1 ? '' : 's');
   const needs = items.filter((a) => groupOf(a) === 'Needs you'),
     active = items.filter((a) => groupOf(a) === 'In progress');
-  const pending = items.filter((a) => a.status !== 'done').length,
-    completed = items.length - pending;
   // Recipients already used in this workspace, newest first, offered as one-tap suggestions.
   const used = (kind: 'email' | 'whatsapp' | 'instagram') => [
     ...new Set(items.filter((a) => a.kind === kind && a.recipient.trim()).map((a) => a.recipient.trim())),
@@ -260,10 +254,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   const due = followUps(items, today, now);
   const first = needs[0] || active[0];
   const decision = needs.length + Number(Boolean(draft));
-  const greeting = Number(
-    new Date(now).toLocaleString('en-GB', { hour: '2-digit', timeZone: 'Asia/Kolkata', hourCycle: 'h23' }),
-  );
-  const greet = greeting < 12 ? 'Good morning' : greeting < 17 ? 'Good afternoon' : 'Good evening';
   const view = (p: Panel) => {
     problem('');
     tell('');
@@ -394,9 +384,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   useEffect(() => {
     if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
   }, [page, w.chat]);
-  useEffect(() => {
-    if (ready && !provider.length) document.title = page + ' · kalNahi AI';
-  }, [ready, page, provider]);
   const [reminders, enableReminders] = useState(false);
   const alerted = useRef(new Set<string>());
   const announced = useRef(new Set<string>());
@@ -514,6 +501,15 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   const reminding = ringReady ? items.filter((i) => bell.ringPhase(i, ringNow, cfg.ringAfter) === 'remind') : [];
   const ringing = ringReady && !talking ? bell.nextRing(items, ringNow, cfg.ringAfter) : undefined;
   const talkItem = talking && items.find((i) => i.id === talking.id);
+  // Reminders nobody has responded to yet, shown as a count on the app icon and in the window title.
+  const unanswered = ringReady ? items.filter((i) => bell.ringPhase(i, ringNow, cfg.ringAfter) !== 'none').length : 0;
+  useEffect(() => {
+    if (!ready || provider.length) return;
+    document.title = (unanswered ? '(' + unanswered + ') ' : '') + page + ' · kalNahi AI';
+    // The icon badge only exists for the installed app; elsewhere the title carries the count.
+    const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    (unanswered ? nav.setAppBadge?.(unanswered) : nav.clearAppBadge?.())?.catch(() => {});
+  }, [ready, page, provider, unanswered]);
   useEffect(() => {
     if (!anyRing) return;
     ringTick(Date.now());
@@ -521,7 +517,12 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     return () => clearInterval(timer);
   }, [anyRing]);
   useEffect(() => {
-    if (ringing) talk({ id: ringing.id, start: 'ringing', at: Date.now() });
+    if (!ringing) return;
+    talk({ id: ringing.id, start: 'ringing', at: Date.now() });
+    // Bring the window to the front so the call is seen, not just heard. Without it the call still rings here.
+    fetch('/api/surface', { method: 'POST', headers: { 'x-kalnahi': '1', 'Content-Type': 'application/json' }, body: '{}' }).catch(
+      () => {},
+    );
   }, [ringing?.id]);
   useEffect(() => {
     if (!ready || provider.length) return;
@@ -555,6 +556,30 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       }
     }
   }, [reminding.map((i) => i.id + '/' + bell.ringTime(i)).join(), reminders]);
+  // The microphone on Home. What it hears goes into the text box to be corrected, never straight to a plan.
+  const recorder = useRecorder((heard) => {
+    type((typed) => joinSpoken(typed, heard));
+    requestAnimationFrame(() => {
+      const box = input.current;
+      box?.focus();
+      box?.setSelectionRange(box.value.length, box.value.length);
+    });
+  });
+  // Never keep listening once the microphone button is out of sight: another page, a panel, a call or a save problem.
+  useEffect(() => {
+    const hidden = page !== 'Today' || panel || talking || cloud.issue;
+    if (hidden && recorder.state !== 'loading') recorder.cancel();
+  }, [page, panel, talking, cloud.issue]);
+  useEffect(() => {
+    if (recorder.state !== 'requesting' && recorder.state !== 'live') return;
+    function leave(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      recorder.cancel();
+    }
+    window.addEventListener('keydown', leave);
+    return () => window.removeEventListener('keydown', leave);
+  }, [recorder.state]);
   function talkReplied(reply: TalkReply, ids: Record<string, string>) {
     if (reply.actions.some((a) => a.kind !== 'task')) draftedInCall.current = true;
     set((old) =>
@@ -617,7 +642,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       const version = ++voiceGeneration.current;
       const sample = sampleKey && localStorage.getItem(sampleKey);
       const sound = sample ? await personalAudio(sample, text, cfg.language) :
-        new Audio('data:audio/wav;base64,' + (await api<{ audio: string }>('speak', { text, language: cfg.language })).audio);
+        new Audio('data:audio/wav;base64,' + (await api<{ audio: string }>('speak', { text, language: cfg.language, style: cfg.reminderStyle })).audio);
       if (version !== voiceGeneration.current) return;
       audio.current?.pause();
       audio.current = sound;
@@ -659,12 +684,17 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         result.actions = filled;
         if (result.engine === 'sarvam') result.reply = reviewCopy(filled, cfg.language);
       }
+      const notice = "Today's AI limit is reached, so this plan used the basic planner. It resets at midnight.";
       set((old) => ({
         ...old,
         chat: [
           ...old.chat,
           { role: 'user', text },
-          { role: 'assistant', text: result.reply, engine: result.engine },
+          {
+            role: 'assistant',
+            text: result.limited ? notice + ' ' + result.reply : result.reply,
+            engine: result.engine,
+          },
         ].slice(-80) as Chat[],
         draft: result.actions.length ? result : undefined,
       }));
@@ -906,11 +936,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   if (provider.length) return <ProviderView id={provider[0]} access={provider[1]} />;
   const alerts = (
     <>
-      {busy && (
-        <p className="info status" role="status">
-          {busy}
-        </p>
-      )}
       {notice && (
         <p className="info status" role="status">
           {notice}
@@ -924,10 +949,26 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     </>
   );
   function voice() {
-    view('voice');
+    if (recorder.state === 'live') return recorder.stop();
+    if (recorder.state !== 'idle') return;
+    if (!link.sarvam) {
+      view('');
+      tell('Voice needs Sarvam connected. Type your task below.');
+      window.scrollTo(0, 0);
+      input.current?.focus();
+      return;
+    }
+    if (page === 'Today') view('');
+    else go('Today');
+    recorder.start();
   }
-  function composer(home = false) {
+  function composer() {
     const sending = !!query.trim();
+    const mic = {
+      'aria-label': recorder.state === 'idle' ? 'Voice mode' : micLabels[recorder.state],
+      'aria-disabled': recorder.state === 'requesting' || recorder.state === 'loading',
+    };
+    const MicIcon = recorder.state === 'live' ? Square : AudioLines;
     return (
       <form
         className="compose"
@@ -943,10 +984,13 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         <input
           ref={input}
           aria-label="Message kalNahi"
-          placeholder={home ? 'e.g. Remind me to call mummy tomorrow at 6 pm' : 'What can I take care of?'}
+          placeholder="What do you want to do?"
           autoComplete="off"
           value={query}
-          onChange={(e) => type(e.target.value)}
+          onChange={(e) => {
+            type(e.target.value);
+            if (recorder.error) recorder.cancel();
+          }}
           maxLength={1600}
           disabled={!!busy}
         />
@@ -962,18 +1006,18 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           </button>
         )}
         {sending && (
-          <button type="button" aria-label="Voice mode" className="icon" disabled={!!busy} onClick={voice}>
-            <AudioLines />
+          <button type="button" {...mic} className="icon" disabled={!!busy} onClick={voice}>
+            <MicIcon />
           </button>
         )}
         <button
           className="primary"
           type="submit"
-          aria-label={sending ? 'Create plan' : 'Voice mode'}
-          disabled={!!busy}
+          {...(sending ? { 'aria-label': 'Create plan' } : mic)}
+          disabled={!!busy || (sending && recorder.state !== 'idle')}
         >
-          {sending ? <ArrowUp /> : <AudioLines />}
-          <span>{sending ? (home ? 'Create task' : 'Send') : 'Voice'}</span>
+          {sending ? <ArrowUp /> : <MicIcon />}
+          <span>{sending ? 'Send' : recorder.state === 'live' ? 'Stop' : 'Voice'}</span>
         </button>
       </form>
     );
@@ -1022,96 +1066,14 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     </div>
   );
   const home = (
-    <>
-      <section className="hero center">
-        <Orb onClick={voice} />
-        <div className="eyebrow">
-          <Sun />
-          {greet}, {cfg.name.trim() || 'there'} · {pretty(today, { weekday: 'long', day: 'numeric', month: 'long' })}
-        </div>
-        <h1>Create a task</h1>
-        <p className="ask">
-          Tell kalNahi what you need to do or remember. It plans the task, keeps it for you and reminds you on
-          the day.
-        </p>
-        <div className="modes">
-          <button className="mode voice" onClick={voice}>
-            <Mic className="i" />
-            <span>
-              <b>Speak your task</b>
-              <small>Hindi, English or Hinglish</small>
-            </span>
-          </button>
-          <button className="mode" onClick={() => input.current?.focus()}>
-            <Keyboard className="i" />
-            <span>
-              <b>Type your task</b>
-              <small>Write it in your own words</small>
-            </span>
-          </button>
-        </div>
-        {page === 'Today' && composer(true)}
-        <div className="actions">
-          <button className="chip" onClick={() => create('email')}>
-            <Mail className="i" />
-            Draft email
-          </button>
-          <button className="chip" onClick={() => create('whatsapp')}>
-            <MessageCircle className="i" />
-            Draft WhatsApp
-          </button>
-          <button className="chip" onClick={() => create('event')}>
-            <CalendarDays className="i" />
-            Block time
-          </button>
-          <button className="chip" onClick={() => create('instagram')}>
-            <Clapperboard className="i" />
-            Send a reel
-          </button>
-          <button className="chip" onClick={() => view('contacts')}>
-            <Users className="i" />
-            Contacts
-          </button>
-          <button className="chip" onClick={() => suggested(cfg.language === 'English' ? example : hinglish)}>
-            <Sparkles className="i" />
-            Try an example
-          </button>
-        </div>
-        <div className="checks">
-          <button
-            className="check"
-            onClick={() => {
-              go('Tasks');
-              choose('Pending');
-            }}
-          >
-            <Clock className="i" />
-            <span>
-              <b>Check pending tasks</b>
-              <small>
-                {pending ? pending + ' waiting' + (decision ? ' · ' + decision + ' need you' : '') : 'Nothing pending'}
-              </small>
-            </span>
-            <strong>{pending}</strong>
-          </button>
-          <button
-            className="check done"
-            onClick={() => {
-              go('Tasks');
-              choose('Done');
-            }}
-          >
-            <CircleCheck className="i" />
-            <span>
-              <b>Check completed tasks</b>
-              <small>{completed ? completed + ' finished' : 'Nothing completed yet'}</small>
-            </span>
-            <strong>{completed}</strong>
-          </button>
-        </div>
-        <p className="status">Nothing is sent without your approval</p>
-      </section>
-    </>
+    <Home
+      items={items}
+      today={today}
+      open={details}
+      recording={recorder.state}
+      busy={!!busy}
+      onVoice={voice}
+    />
   );
   function menu() {
     return (
@@ -1143,6 +1105,38 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             <h2>Quick actions</h2>
           </div>
           <div className="card">
+            <button className="row" onClick={() => create('email')}>
+              <Symbol kind="email" />
+              <div>
+                <h3>Draft email</h3>
+                <small>Write it here, review it, then send</small>
+              </div>
+              <Plus className="i" />
+            </button>
+            <button className="row" onClick={() => create('whatsapp')}>
+              <Symbol kind="whatsapp" />
+              <div>
+                <h3>Draft WhatsApp</h3>
+                <small>Choose a time or send it when ready</small>
+              </div>
+              <Plus className="i" />
+            </button>
+            <button className="row" onClick={() => create('event')}>
+              <Symbol kind="event" />
+              <div>
+                <h3>Block time</h3>
+                <small>Choose a date and duration</small>
+              </div>
+              <Plus className="i" />
+            </button>
+            <button className="row" onClick={() => create('instagram')}>
+              <Symbol kind="instagram" />
+              <div>
+                <h3>Send a reel</h3>
+                <small>Share an Instagram link with someone</small>
+              </div>
+              <Plus className="i" />
+            </button>
             <button className="row" onClick={() => view('contacts')}>
               <span className="glyph">
                 <Users />
@@ -1157,21 +1151,18 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               </div>
               <ChevronRight className="i" />
             </button>
-            <button className="row" onClick={() => suggested(example)}>
-              <Symbol kind="email" />
+            <button
+              className="row"
+              onClick={() => suggested(cfg.language === 'English' ? example : hinglish)}
+            >
+              <span className="glyph">
+                <Sparkles />
+              </span>
               <div>
-                <h3>Follow up and block time</h3>
+                <h3>Try an example</h3>
                 <small>Try two actions in one request</small>
               </div>
               <ArrowUpRight className="i" />
-            </button>
-            <button className="row" onClick={() => create('event')}>
-              <Symbol kind="event" />
-              <div>
-                <h3>Reserve focus time</h3>
-                <small>Choose a date and duration</small>
-              </div>
-              <Plus className="i" />
             </button>
             <button className="row" onClick={() => suggested(repair)}>
               <Symbol kind="service" />
@@ -1189,6 +1180,15 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               </div>
               <Plus className="i" />
             </button>
+            {account?.admin && (
+              <a className="row" href="/admin">
+                <span className="glyph">
+                  <ShieldCheck />
+                </span>
+                <h3>Admin</h3>
+                <ChevronRight className="i" />
+              </a>
+            )}
           </div>
         </section>
         <section>
@@ -1277,7 +1277,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
                 </>
               )}
             </div>
-            {composer()}
           </div>
         </div>
       </section>
@@ -1774,6 +1773,10 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           {reminders ? 'Turn off alerts' : 'Enable alerts for this tab'}
         </button>
         <Field label="Display name" value={cfg.name} max={16} update={(name) => config({ name })} />
+        <label className="inline">
+          <input type="checkbox" checked={cfg.dark} onChange={(e) => config({ dark: e.target.checked })} />
+          Dark theme
+        </label>
         <label className="field">
           Assistant language
           <select value={cfg.language} onChange={(e) => config({ language: e.target.value })}>
@@ -2249,6 +2252,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   }
   return (
     <>
+      {page === 'Today' && <div className="glow" />}
       <header>
         <div className="header">
           <button className="icon burger" aria-label="Open menu" onClick={() => view('menu')}>
@@ -2258,33 +2262,9 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           <button aria-label="kalNahi home" onClick={() => go('Today')}>
             <Brand />
           </button>
-          <nav aria-label="Main">
-            {(Object.keys(navigation) as Page[]).map((n) => {
-              const Icon = navigation[n];
-              return (
-                <button
-                  className="tab"
-                  key={n}
-                  aria-current={n === page ? 'page' : undefined}
-                  onClick={() => go(n)}
-                >
-                  <Icon className="i" />
-                  {n}
-                </button>
-              );
-            })}
-          </nav>
-          <div className="tools">
-            <button className={'tag ' + (link.sarvam ? 'green' : 'purple')} onClick={() => view('settings')}>
-              {planning}
-            </button>
-            <button className="icon" aria-label="Change theme" onClick={() => config({ dark: !cfg.dark })}>
-              {cfg.dark ? <Sun /> : <Moon />}
-            </button>
-            <button className="avatar" aria-label="Settings" onClick={() => view('settings')}>
-              {cfg.name.trim().slice(0, 1).toUpperCase() || <Settings2 />}
-            </button>
-          </div>
+          <button className="avatar" aria-label="Settings" onClick={() => view('settings')}>
+            {cfg.name.trim().slice(0, 1).toUpperCase() || <Settings2 />}
+          </button>
         </div>
       </header>
       <main>
@@ -2388,15 +2368,51 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               : page === 'Patterns'
                 ? patternsView()
                 : calendarView()}
+        <footer className="between">
+          <span>
+            {planning} · {account ? 'Cloud workspace · ' + cloud.state : 'Private workspace on this device'}
+          </span>
+          <button className="link" onClick={() => view('settings')}>
+            Settings
+          </button>
+        </footer>
       </main>
-      <footer className="between">
-        <span>
-          {planning} · {account ? 'Cloud workspace · ' + cloud.state : 'Private workspace on this device'}
-        </span>
-        <button className="link" onClick={() => view('settings')}>
-          Settings
-        </button>
-      </footer>
+      <div className="dock">
+        {recorder.state === 'live' || recorder.state === 'loading' ? (
+          <div className="livestrip" role="status">
+            <span>{recorder.state === 'live' ? 'Listening…' : 'Transcribing…'}</span>
+            {/* Hidden from screen readers, which would otherwise read it out every second. */}
+            {recorder.state === 'live' && <span aria-hidden="true">{clockOf(recorder.elapsed)}</span>}
+          </div>
+        ) : busy && !panel ? (
+          <p className="busy" role="status">
+            {busy}
+          </p>
+        ) : (
+          recorder.error && (
+            <p className="micerror" role="alert">
+              {recorder.error}
+            </p>
+          )
+        )}
+        {composer()}
+        <nav aria-label="Main">
+          {(Object.keys(navigation) as Page[]).map((n) => {
+            const Icon = navigation[n];
+            return (
+              <button
+                className="tab"
+                key={n}
+                aria-current={n === page ? 'page' : undefined}
+                onClick={() => go(n)}
+              >
+                <Icon className="i" />
+                {n}
+              </button>
+            );
+          })}
+        </nav>
+      </div>
       {talking && talkItem && (
         <Talk
           key={talking.id}
@@ -2412,6 +2428,11 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       )}
       {panel && (
         <Modal title={titles[panel]} onClose={close} voice={panel === 'voice'} side={panel === 'menu'}>
+          {busy && (
+            <p className="info status" role="status">
+              {busy}
+            </p>
+          )}
           {alerts}
           {panel === 'settings' && settings()}
           {panel === 'menu' && menu()}
@@ -2506,6 +2527,10 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               <button className="row" onClick={() => view('document')}>
                 <FileText />
                 Read an agreement or invoice
+              </button>
+              <button className="row" onClick={() => view('voice')}>
+                <AudioLines />
+                Upload a voice clip
               </button>
               {draft ? (
                 <button className="row" onClick={() => view('review')}>
