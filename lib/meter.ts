@@ -4,7 +4,7 @@ import { DisplayError } from './sarvam.ts';
 import { collect, type Call } from './tally.ts';
 import type { Profile } from './profile.ts';
 
-export const paidOps = ['plan', 'transcribe', 'speak', 'document', 'talk', 'insight'] as const;
+export const paidOps = ['plan', 'transcribe', 'speak', 'document', 'talk', 'insight', 'improve'] as const;
 
 // Sarvam's pay-as-you-go prices in paise, read from https://www.sarvam.ai/api-pricing on 2026-12-27.
 // Sarvam 105B costs ₹10 per million input tokens (₹0.25 cached) and ₹25 per million output tokens.

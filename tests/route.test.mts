@@ -19,7 +19,7 @@ type Held = { user?: { id: string; expires: number }; google: Record<string, unk
 const sessions = (globalThis as unknown as { kalNahiSessions: Map<string, Held> }).kalNahiSessions;
 
 const origin = 'https://pilot.example.org';
-const paid = ['plan', 'talk', 'transcribe', 'document', 'speak', 'insight', 'result', 'connect-sarvam', 'personal-speech'];
+const paid = ['plan', 'talk', 'transcribe', 'document', 'speak', 'insight', 'improve', 'result', 'connect-sarvam', 'personal-speech'];
 type Row = { user_id: string; email: string; name: string; state: State } & Record<string, unknown>;
 
 let clock = Date.now();

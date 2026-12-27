@@ -22,6 +22,7 @@ const ops: Record<(typeof paidOps)[number], string> = {
   document: 'Document',
   talk: 'Talk',
   insight: 'Insight',
+  improve: 'Improve email',
 };
 const opName = (op: string) => (ops as Record<string, string>)[op] ?? op;
 const actions = {

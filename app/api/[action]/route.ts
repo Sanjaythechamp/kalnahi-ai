@@ -32,6 +32,7 @@ import { checkedLocalProvider, cloudProvider, requestSchema } from '../../../lib
 import * as google from '../../../lib/google';
 import { talkInput, talkTurn, voiceOf } from '../../../lib/talkAgent';
 import { admin } from '../../../lib/admin';
+import { improveInput, improveMail } from '../../../lib/improve';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -307,6 +308,11 @@ async function handle(
         language: languages.parse(body.language),
       };
       return paid('insight', () => workingStyle(key, facts, cfg));
+    }
+    case 'improve': {
+      if (!key) throw new DisplayError('Connect Sarvam to improve an email with AI.', 503);
+      const mail = improveInput.parse(body);
+      return paid('improve', () => improveMail(key, mail));
     }
     case 'speak': {
       const words = text.parse(body.text),
