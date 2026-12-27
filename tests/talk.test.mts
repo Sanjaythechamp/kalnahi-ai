@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { empty, type Item } from '../lib/core.ts';
-import { talkTurn } from '../lib/talkAgent.ts';
-import { afterFailure, applyTalk, talkSnapshot, talkReply, type TalkReply } from '../lib/talk.ts';
+import { claimsOpen, talkTurn, wantsMail } from '../lib/talkAgent.ts';
+import { afterFailure, applyTalk, mailFor, mailLinks, talkSnapshot, talkReply, type TalkReply } from '../lib/talk.ts';
 
 const item = (id: string, patch: Partial<Item> = {}): Item => ({
   ...empty('task'), id, title: 'Task ' + id, date: '2027-01-04', time: '08:00', status: 'open', due: '2027-01-04', ...patch,
 });
-const reply = (patch: Partial<TalkReply> = {}): TalkReply => ({ say: 'Okay.', changes: [], actions: [], end: false, ...patch });
+type Said = TalkReply & { email?: NonNullable<TalkReply['made']>; confirm?: boolean; drop?: boolean };
+const reply = (patch: Partial<Said> = {}): Said => ({ say: 'Okay.', changes: [], actions: [], end: false, ...patch });
 const action = (kind: Item['kind'], patch = {}) => ({ ...empty(kind), title: kind + ' x', ring: false, ...patch });
 let n = 0;
 const opts = { now: 1800000000000, language: 'English', newId: () => 'new' + ++n };
@@ -317,4 +318,227 @@ test('markup and doubled full stops never reach the spoken line', async (t) => {
     chat(reply({ say: 'क्या ये हो गया?</arg_value>\n</say> याद दिला दूँगी।। ठीक… है..' })),
   );
   assert.equal((await talkTurn('k', { ...input, speech: false })).say, 'क्या ये हो गया? याद दिला दूँगी। ठीक. है.');
+});
+
+// ---- Emails in a call: written, improved, read back, and saved only after the owner confirms.
+const mail = (patch = {}) => ({ recipient: 'priya@example.org', title: 'Invoice', details: 'The invoice is ready.', date: '', time: '', ...patch });
+const clip = () => new File([new Uint8Array(8)], 'a.webm', { type: 'audio/webm' });
+const hearing = (t: { mock: { method: Function } }, heard: string, answers: unknown[]) => {
+  const bodies: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    if (url.endsWith('speech-to-text')) return json({ transcript: heard, language_code: 'en-IN' });
+    bodies.push(String(options.body));
+    return chat(answers[Math.min(bodies.length, answers.length) - 1]);
+  });
+  return bodies;
+};
+
+test('the email a call offers to open is an existing draft or the one saved in this turn, never anything else', () => {
+  const items = [
+    item('a'),
+    item('m', { kind: 'email', status: 'draft', title: 'Invoice', details: 'Please find it attached.', recipient: 'priya@example.org' }),
+    item('s', { kind: 'email', status: 'sent', title: 'Old', details: 'x', recipient: 'priya@example.org' }),
+    item('n', { kind: 'email', status: 'draft', title: 'No address', details: 'Hello', recipient: 'Priya' }),
+  ];
+  const ids = { '1': 'a', '2': 'm', '3': 's', '4': 'n' };
+  assert.deepEqual(mailFor(reply({ open: '2' }), ids, items), { to: 'priya@example.org', subject: 'Invoice', body: 'Please find it attached.' });
+  // A name is not an address: the email app opens with the recipient left for the owner to fill in.
+  assert.deepEqual(mailFor(reply({ open: '4' }), ids, items), { to: '', subject: 'No address', body: 'Hello' });
+  assert.deepEqual(mailFor(reply({ open: 'new', made: mail({ title: 'Hi', details: 'Body' }) }), ids, items), { to: 'priya@example.org', subject: 'Hi', body: 'Body' });
+  for (const open of ['', '1', '3', '9', 'new']) assert.equal(mailFor(reply({ open }), ids, items), undefined);
+  assert.equal(mailFor(reply(), ids, items), undefined);
+});
+
+test('the links open a filled-in email in Gmail or in the email app', () => {
+  const links = mailLinks({ to: 'priya@example.org', subject: 'Invoice & dates', body: 'Line one\nLine two' });
+  assert.equal(links.gmail, 'https://mail.google.com/mail/?view=cm&fs=1&to=priya%40example.org&su=Invoice%20%26%20dates&body=Line%20one%0ALine%20two');
+  assert.equal(links.mailto, 'mailto:priya@example.org?subject=Invoice%20%26%20dates&body=Line%20one%0ALine%20two');
+  assert.equal(mailLinks({ to: '', subject: 'S', body: 'B' }).mailto, 'mailto:?subject=S&body=B');
+});
+
+test('a confirmed email becomes a draft item, with a ringing reminder linked to it when a time was agreed', () => {
+  n = 0;
+  const plain = applyTalk(base(), reply({ made: mail() }), {}, opts);
+  assert.equal(plain.items.length, 4);
+  assert.deepEqual(
+    [plain.items[0].id, plain.items[0].kind, plain.items[0].status, plain.items[0].title, plain.items[0].details, plain.items[0].recipient, plain.items[0].date],
+    ['new1', 'email', 'draft', 'Invoice', 'The invoice is ready.', 'priya@example.org', ''],
+  );
+  assert.equal(plain.draft, undefined);
+  n = 0;
+  const timed = applyTalk(base(), reply({ made: mail({ date: '2027-01-20', time: '17:00' }) }), {}, opts);
+  assert.equal(timed.items.length, 5);
+  const [task, email] = timed.items;
+  assert.deepEqual([email.id, email.kind, email.status], ['new1', 'email', 'draft']);
+  assert.deepEqual(
+    [task.kind, task.status, task.title, task.date, task.time, task.due, task.ring, task.mail],
+    ['task', 'open', 'Send email: Invoice', '2027-01-20', '17:00', '2027-01-20', true, 'new1'],
+  );
+  // A reminder time that has already passed is dropped: the email is still saved.
+  assert.equal(applyTalk(base(), reply({ made: mail({ date: '2020-01-01', time: '09:00' }) }), {}, opts).items.length, 4);
+});
+
+test('the snapshot tells the model which email a reminder is for', () => {
+  const items = [item('t', { mail: 'm' }), item('m', { kind: 'email', status: 'draft', title: 'Invoice', date: '', time: '' }), item('u', { mail: 'gone' })];
+  const snap = talkSnapshot(items, 't');
+  assert.equal(snap.about!.mail, snap.others.find((o) => o.title === 'Invoice')!.ref);
+  assert.equal('mail' in snap.others.find((o) => o.title === 'Task u')!, false);
+});
+
+test('an email being written is held, not saved: nothing is created until the owner confirms', async (t) => {
+  hearing(t, 'email priya@example.org that the invoice is ready', [reply({ say: 'Here it is. Shall I save it?', email: mail(), confirm: false })]);
+  const out = await talkTurn('k', { ...input, speech: false }, clip());
+  assert.deepEqual(out.pending, mail());
+  assert.equal(out.made, undefined);
+  assert.deepEqual(out.actions, []);
+  assert.equal('email' in out || 'confirm' in out, false);
+});
+
+test('confirming the email that was read out saves exactly that text, with the agreed reminder', async (t) => {
+  hearing(t, 'yes that is fine, remind me tomorrow at five', [
+    reply({ say: 'Saved.', email: mail({ details: 'Something else entirely.', date: '2099-01-05', time: '17:00' }), confirm: true }),
+    reply({ say: 'Saved.', email: mail({ date: '2099-01-05', time: '17:00' }), confirm: true }),
+  ]);
+  const out = await talkTurn('k', { ...input, pending: mail(), speech: false }, clip());
+  assert.deepEqual(out.made, mail({ date: '2099-01-05', time: '17:00' }));
+  assert.equal(out.pending, undefined);
+});
+
+test('a confirmation is refused when the text is not the one they heard, or when nothing was read out yet', async (t) => {
+  // New wording together with "confirm": asked again once, then held as a new version to be read out.
+  let bodies = hearing(t, 'yes save it', [reply({ say: 'Saved.', email: mail({ details: 'Changed text.' }), confirm: true })]);
+  let out = await talkTurn('k', { ...input, pending: mail(), speech: false }, clip());
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[1], /refused/);
+  assert.equal(out.made, undefined);
+  assert.equal(out.pending!.details, 'Changed text.');
+  t.mock.restoreAll();
+  // Nothing was read out before: the first version can never be saved in the same turn.
+  bodies = hearing(t, 'email priya@example.org that the invoice is ready and save it', [reply({ say: 'Saved.', email: mail(), confirm: true })]);
+  out = await talkTurn('k', { ...input, speech: false }, clip());
+  assert.equal(bodies.length, 2);
+  assert.equal(out.made, undefined);
+  assert.deepEqual(out.pending, mail());
+});
+
+test('in a call an email is never created as an action, an unspoken address is dropped, and a bad reminder time is blanked', async (t) => {
+  hearing(t, 'email Priya that the invoice is ready', [
+    reply({ say: 'Here it is.', email: mail({ recipient: 'made-up@example.org', date: '2020-01-01', time: '25:00' }), confirm: false, actions: [action('email', { details: 'x' }), action('task', { title: 'Buy milk' })] }),
+  ]);
+  const out = await talkTurn('k', { ...input, speech: false }, clip());
+  assert.deepEqual(out.actions.map((a) => a.kind), ['task']);
+  assert.deepEqual([out.pending!.recipient, out.pending!.date, out.pending!.time], ['', '', '']);
+  t.mock.restoreAll();
+  // An address accepted in an earlier turn stays with the email.
+  hearing(t, 'make it more polite', [reply({ say: 'Better now.', email: mail({ details: 'The invoice is ready, thank you.' }), confirm: false })]);
+  assert.equal((await talkTurn('k', { ...input, pending: mail(), speech: false }, clip())).pending!.recipient, 'priya@example.org');
+});
+
+test('the email they heard is kept between turns, takes a reminder time, and is saved as heard when they agree', async (t) => {
+  const blank = mail({ recipient: '', title: '', details: '' });
+  hearing(t, 'read it to me', [reply({ say: 'It says: the invoice is ready.', email: blank, confirm: false })]);
+  assert.deepEqual((await talkTurn('k', { ...input, pending: mail(), speech: false }, clip())).pending, mail());
+  t.mock.restoreAll();
+  hearing(t, 'remind me on the fifth at five', [reply({ say: 'I will remind you then. Is the email right?', email: { ...blank, date: '2099-01-05', time: '17:00' } })]);
+  assert.deepEqual((await talkTurn('k', { ...input, pending: mail(), speech: false }, clip())).pending, mail({ date: '2099-01-05', time: '17:00' }));
+  t.mock.restoreAll();
+  hearing(t, 'yes that is right', [reply({ say: 'Saved.', email: blank, confirm: true })]);
+  const out = await talkTurn('k', { ...input, pending: mail({ date: '2099-01-05', time: '17:00' }), speech: false }, clip());
+  assert.deepEqual([out.made, out.pending], [mail({ date: '2099-01-05', time: '17:00' }), undefined]);
+  t.mock.restoreAll();
+  // Agreeing when no email was read out saves nothing.
+  hearing(t, 'yes', [reply({ say: 'Okay.', email: blank, confirm: true })]);
+  const none = await talkTurn('k', { ...input, speech: false }, clip());
+  assert.deepEqual([none.made, none.pending], [undefined, undefined]);
+});
+
+test('dropping the email clears it, and the model is told how emails work and sees the one in progress', async (t) => {
+  const bodies = hearing(t, 'forget the email', [reply({ say: 'Dropped.', drop: true })]);
+  const out = await talkTurn('k', { ...input, pending: mail(), speech: false }, clip());
+  assert.equal(out.pending, undefined);
+  assert.equal(out.made, undefined);
+  assert.equal('drop' in out, false);
+  assert.match(bodies[0], /\\"confirm\\"/);
+  assert.match(bodies[0], /The invoice is ready\./);
+});
+
+test('asking for the email and claiming it is open are both recognised, in English and Hindi', () => {
+  for (const heard of ['No. Open Gmail and send it.', 'send the email now', 'gmail khol do', 'ईमेल भेज दो', 'mail bhej do']) assert.equal(wantsMail(heard), true, heard);
+  for (const heard of ['Remind me in 30 minutes.', 'I already sent the email', 'open the door']) assert.equal(wantsMail(heard), false, heard);
+  for (const say of ['I have opened Gmail for you।', 'The email is on your screen.', 'Gmail खोल दिया है। आप Send दबा दीजिए।', 'email screen पर आ गया है']) assert.equal(claimsOpen(say), true, say);
+  for (const say of ['Do you want me to open Gmail?', 'I cannot open Gmail from this call.', 'What should the email say?', 'Moved to 3 PM.']) assert.equal(claimsOpen(say), false, say);
+});
+
+test('a call may open an email draft; one it cannot open is refused once and never offered', async (t) => {
+  const draft = { ref: '2', kind: 'email' as const, title: 'Invoice', date: '', time: '', status: 'draft' as const };
+  const sent = { ...draft, status: 'sent' as const };
+  let bodies = hearing(t, 'what is on my list', [reply({ say: 'One email draft.', open: '2' })]);
+  assert.equal((await talkTurn('k', { ...input, others: [draft], speech: false }, clip())).open, '2');
+  assert.equal(bodies.length, 1);
+  for (const open of ['1', '2', 'new', '7']) {
+    t.mock.restoreAll();
+    bodies = hearing(t, 'what is on my list', [reply({ say: 'Here.', open })]);
+    const out = await talkTurn('k', { ...input, others: [sent], speech: false }, clip());
+    assert.equal(bodies.length, 2, open);
+    assert.match(bodies[1], /refused/);
+    assert.equal(out.open, '', open);
+  }
+});
+
+test('asked to open the email, the one this reminder is for is shown, or the only draft, even when the model forgets to', async (t) => {
+  const draft = (ref: string, title: string) => ({ ref, kind: 'email' as const, title, date: '', time: '', status: 'draft' as const });
+  let bodies = hearing(t, 'Open Gmail and send it', [reply({ say: 'I have opened Gmail for you.' })]);
+  assert.equal((await talkTurn('k', { ...input, others: [draft('2', 'Invoice')], speech: false }, clip())).open, '2');
+  assert.equal(bodies.length, 1);
+  t.mock.restoreAll();
+  hearing(t, 'Open Gmail and send it', [reply({ say: 'I have opened Gmail for you.' })]);
+  const linked = await talkTurn('k', { ...input, about: { ...input.about, mail: '3' }, others: [draft('2', 'Other'), draft('3', 'Invoice')], speech: false }, clip());
+  assert.equal(linked.open, '3');
+});
+
+test('saying the email is open without opening one is refused once', async (t) => {
+  const bodies = hearing(t, 'Open Gmail and send it', [reply({ say: 'Gmail is open, the email is on your screen.' }), reply({ say: 'Which email do you mean?' })]);
+  const out = await talkTurn('k', { ...input, speech: false }, clip());
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[1], /refused/);
+  assert.deepEqual([out.say, out.open], ['Which email do you mean?', '']);
+});
+
+test('the email saved in this turn can be opened straight away', async (t) => {
+  hearing(t, 'yes save it and open gmail', [reply({ say: 'Saved, and it is on your screen.', email: mail(), confirm: true, open: 'new' })]);
+  const out = await talkTurn('k', { ...input, pending: mail(), speech: false }, clip());
+  assert.deepEqual([out.open, out.made], ['new', mail()]);
+});
+
+test('no task about the email is created while the email is still being talked about', async (t) => {
+  const tasks = [action('task', { title: 'Send email to Rahul' }), action('task', { title: 'Buy milk' })];
+  hearing(t, 'I need to send an email to Rahul', [reply({ say: 'What should it say?', actions: tasks })]);
+  assert.deepEqual((await talkTurn('k', { ...input, speech: false }, clip())).actions.map((a) => a.title), ['Buy milk']);
+  t.mock.restoreAll();
+  hearing(t, 'make it shorter', [reply({ say: 'Shorter now.', email: mail({ details: 'Invoice ready.' }), confirm: false, actions: tasks })]);
+  assert.deepEqual((await talkTurn('k', { ...input, pending: mail(), speech: false }, clip())).actions.map((a) => a.title), ['Buy milk']);
+});
+
+test('saying the saved email is open, when it was not asked for or shown, is refused once', async (t) => {
+  const bodies = hearing(t, 'yes that is right', [
+    reply({ say: 'Saved. I have opened Gmail with the draft.', email: mail(), confirm: true }),
+    reply({ say: 'Saved to your list.', email: mail(), confirm: true }),
+  ]);
+  const out = await talkTurn('k', { ...input, pending: mail(), speech: false }, clip());
+  assert.equal(bodies.length, 2);
+  assert.deepEqual([out.say, out.open, out.made], ['Saved to your list.', '', mail()]);
+});
+
+test('saying a task was marked done without marking it is refused once', async (t) => {
+  const done = { ref: '1', op: 'done' as const, date: '', time: '' };
+  const bodies = hearing(t, 'yes I called him', [reply({ say: 'I have marked it as done.' }), reply({ say: 'Marked done.', changes: [done] })]);
+  const out = await talkTurn('k', { ...input, speech: false }, clip());
+  assert.equal(bodies.length, 2);
+  assert.match(bodies[1], /refused/);
+  assert.deepEqual(out.changes, [done]);
+  t.mock.restoreAll();
+  // A question about marking it is not a claim.
+  const asked = hearing(t, 'almost', [reply({ say: 'Shall I mark it done?' })]);
+  await talkTurn('k', { ...input, speech: false }, clip());
+  assert.equal(asked.length, 1);
 });

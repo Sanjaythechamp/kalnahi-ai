@@ -1,9 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { AlarmClock, Mic, MicOff, Phone, PhoneOff, Volume1, Volume2 } from 'lucide-react';
+import { AlarmClock, Mail as MailIcon, Mic, MicOff, Phone, PhoneOff, Volume1, Volume2 } from 'lucide-react';
 import { clock, pretty, type Item, type Settings } from '../lib/core';
 import { RING_SECONDS } from '../lib/ring';
-import { afterFailure, talkSnapshot, unreachable, type TalkReply } from '../lib/talk';
+import { afterFailure, mailFor, mailLinks, talkSnapshot, unreachable, type Mail, type MailDraft, type TalkReply } from '../lib/talk';
 import { api } from './inputs';
 import { personalAudio } from './PersonalVoice';
 import { listenOnce, ringtone } from './talkAudio';
@@ -29,6 +29,10 @@ export default function Talk(props: {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [seconds, setSeconds] = useState(0);
   const [reason, setReason] = useState('');
+  // The email the AI put on screen. The owner opens it and presses Send in their own email app.
+  const [mail, setMail] = useState<Mail>();
+  // The email being written in this call. It is shown here and saved only when the owner confirms it.
+  const [draft, setDraft] = useState<MailDraft>();
   const [muted, setMuted] = useState(false);
   const [loud, setLoud] = useState(true);
   // The conversation loop outlives renders, so it reads the latest props and switches from here.
@@ -116,6 +120,7 @@ export default function Talk(props: {
     void (async () => {
       const said: Turn[] = live.current.turns;
       let clip: File | null = null;
+      let pending: MailDraft | undefined;
       let quiet = 0,
         failures = 0;
       for (;;) {
@@ -135,6 +140,7 @@ export default function Talk(props: {
               language: cfg.language,
               style: cfg.reminderStyle,
               speech: !sample,
+              pending,
             }),
           );
           if (clip) form.append('file', clip);
@@ -155,6 +161,10 @@ export default function Talk(props: {
           said.push({ role: 'assistant', text: out.say });
           setTurns([...said]);
           live.current.props.onReply(out, snap.ids);
+          pending = out.pending;
+          setDraft(pending);
+          const offered = mailFor(out, snap.ids, items);
+          if (offered) setMail(offered);
           setStatus('Speaking…');
           await speak(out, signal);
           if (signal.aborted) return;
@@ -244,6 +254,40 @@ export default function Talk(props: {
           <p className={'talk-status' + (status === 'Listening…' && !muted ? ' talk-hearing' : '')} role="status">
             {status === 'Listening…' && muted ? 'Muted' : status}
           </p>
+          {draft && (
+            <div className="talk-mail" role="group" aria-label="Email being written, not saved yet">
+              <p>
+                <MailIcon aria-hidden="true" />
+                <span>
+                  <b>{draft.title}</b>
+                  {draft.recipient ? 'To ' + draft.recipient : 'No recipient yet'}
+                </span>
+              </p>
+              <pre>{draft.details}</pre>
+              <small>
+                Not saved yet. Say “yes” to save it, or ask for changes.
+                {draft.date && draft.time ? ' Reminder: ' + pretty(draft.date) + ' · ' + clock(draft.time) + '.' : ''}
+              </small>
+            </div>
+          )}
+          {mail && !draft && (
+            <div className="talk-mail" role="group" aria-label="Email ready to send">
+              <p>
+                <MailIcon aria-hidden="true" />
+                <span>
+                  <b>{mail.subject || 'Email'}</b>
+                  {mail.to ? 'To ' + mail.to : 'Add the recipient in your email app'}
+                </span>
+              </p>
+              <div>
+                <a href={mailLinks(mail).gmail} target="_blank" rel="noopener noreferrer">
+                  Open Gmail
+                </a>
+                <a href={mailLinks(mail).mailto}>Email app</a>
+              </div>
+              <small>Press Send there. Nothing is sent from this call.</small>
+            </div>
+          )}
           <div className="talk-keys">
             <button type="button" className="talk-key" aria-pressed={muted} onClick={() => setMuted(!muted)}>
               <span>{muted ? <MicOff /> : <Mic />}</span>

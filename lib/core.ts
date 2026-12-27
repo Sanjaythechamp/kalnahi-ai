@@ -70,6 +70,8 @@ export type Item = Action & {
   // Reminder time override set by Snooze, and the reminder time the owner acknowledged. Epoch ms.
   ringFrom?: number;
   ringAck?: number;
+  // On a reminder task: the id of the email draft it is a reminder to send.
+  mail?: string;
 };
 export type Evidence = {
   name: string;
