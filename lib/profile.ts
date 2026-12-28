@@ -22,6 +22,9 @@ export function isAdmin(email: string) {
   return owners.includes(clean(email));
 }
 
+// New accounts wait for the owner's approval only when KN_APPROVAL is "on". Otherwise a verified email is enough.
+export const approvalOn = () => process.env.KN_APPROVAL?.trim() === 'on';
+
 export async function getProfile(userId: string): Promise<Profile | undefined> {
   const [row] = await database<Profile>('kn_profiles', 'GET', { user_id: 'eq.' + userId, select: '*' });
   return row;
@@ -43,7 +46,7 @@ export async function createProfile(user: { id: string; email: string }, input: 
     'kn_profiles',
     'POST',
     { select: '*' },
-    { user_id: user.id, email, name, phone, state: isAdmin(email) ? 'active' : 'pending', daily_limit_paise: 2500 },
+    { user_id: user.id, email, name, phone, state: isAdmin(email) || !approvalOn() ? 'active' : 'pending', daily_limit_paise: 2500 },
   );
   return row;
 }

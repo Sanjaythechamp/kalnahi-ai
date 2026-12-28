@@ -24,7 +24,7 @@ import {
   workspace,
   type Signed,
 } from '../../../lib/cloud';
-import { createProfile, getProfile, isAdmin, setState, touch, type Profile } from '../../../lib/profile';
+import { approvalOn, createProfile, getProfile, isAdmin, setState, touch, type Profile } from '../../../lib/profile';
 import { clientKey, gate } from '../../../lib/gate';
 import { allow, giveBack } from '../../../lib/throttle';
 import { metered, overLimit, pagesOf, type paidOps } from '../../../lib/meter';
@@ -88,8 +88,9 @@ const publicProfile = (p: Profile) => ({ state: p.state, name: p.name, admin: is
 // be read throws, which refuses the request.
 async function checkAccount(action: string, req: NextRequest, s: Session, user: { id: string; email: string }) {
   const profile = await getProfile(user.id);
-  // An owner who registered before being named in KN_ADMIN_EMAILS. Never undoes a disabled account.
-  if (profile?.state === 'pending' && isAdmin(user.email)) {
+  // An owner who registered before being named in KN_ADMIN_EMAILS, or anyone left waiting from when approval
+  // was on. Never undoes a disabled account.
+  if (profile?.state === 'pending' && (isAdmin(user.email) || !approvalOn())) {
     await setState(user.id, 'active');
     profile.state = 'active';
   }

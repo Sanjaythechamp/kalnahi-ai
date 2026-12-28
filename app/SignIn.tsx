@@ -19,7 +19,7 @@ type Props = {
   onSignOut(): void;
 };
 
-const rows = ['Enter your email', 'Enter the code', 'Get approved'];
+const rows = ['Enter your email', 'Enter the code', 'Tell us your name'];
 const rowOf = { email: 0, code: 1, name: 2, pending: 2, disabled: -1 };
 // The same wait as `throttleCode` on the server.
 const resendAfter = 60;

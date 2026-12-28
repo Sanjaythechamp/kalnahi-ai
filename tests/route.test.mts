@@ -37,6 +37,7 @@ function cloud(t: TestContext, state?: State) {
     SUPABASE_ANON_KEY: 'client',
     SUPABASE_SERVICE_ROLE_KEY: 'test-only',
     KN_ADMIN_EMAILS: '',
+    KN_APPROVAL: 'on',
     KN_CLIENT_IP_HEADER: '',
     SARVAM_API_KEY: '',
   };

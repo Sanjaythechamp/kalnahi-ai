@@ -15,6 +15,7 @@ function cloud(t: TestContext, rows: object[] = []) {
     SUPABASE_URL: 'https://db.example.org',
     SUPABASE_SERVICE_ROLE_KEY: 'test-only',
     KN_ADMIN_EMAILS: 'owner@example.org',
+    KN_APPROVAL: 'on',
   };
   const calls: Call[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -37,6 +38,13 @@ test('isAdmin ignores case and spaces and is false when unset', (t) => {
   delete process.env.KN_ADMIN_EMAILS;
   assert.equal(isAdmin('owner@example.org'), false);
   assert.equal(isAdmin(''), false);
+});
+
+test('with approval off, which is the default, a new account is active at once', async (t) => {
+  const calls = cloud(t);
+  delete process.env.KN_APPROVAL;
+  await createProfile({ id: randomUUID(), email: 'new@example.org' }, { name: 'New', phone: '' });
+  assert.equal(calls.at(-1)!.body!.state, 'active');
 });
 
 test('createProfile makes an owner active and anyone else pending with a 2500 limit', async (t) => {

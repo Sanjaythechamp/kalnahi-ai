@@ -78,6 +78,7 @@ Before you fill these in, you need a hosting service that can run the app (step 
 | `SUPABASE_SERVICE_ROLE_KEY` | The project's secret key, used by the server to read and write data. Never put it in a browser, a public file or a message. |
 | `SARVAM_API_KEY` | Your Sarvam key. Everyone's AI requests use it and spend your credits. Without it the AI features do not work. |
 | `KN_ADMIN_EMAILS` | Your email address, for example `you@example.com`. Separate several owners with commas. |
+| `KN_APPROVAL` | Optional. Set it to `on` to make new accounts wait for your approval on `/admin`. Left blank, anyone who verifies their email can use the app straight away, within their daily limit. |
 | `KN_CLIENT_IP_HEADER` | Optional. Leave it blank if unsure. See below. |
 
 **Set `KN_ADMIN_EMAILS` before you sign in for the first time.** An account listed there is Active as soon as it registers. If you registered before it was set, your account waits for approval. To recover it, set the variable, restart the server, then sign in again or press **Check again**.
