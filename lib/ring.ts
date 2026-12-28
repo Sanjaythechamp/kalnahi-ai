@@ -54,6 +54,29 @@ export function ringPhase(i: Item, now: number, cfg?: RingCfg): RingPhase {
   if (now < from + ringAfter * 60000) return 'remind';
   return now - from > STALE_MS ? 'missed' : 'ring';
 }
+// What the Android app needs to remind and ring by itself while kalNahi is closed: for each item still owed a
+// call, when to show the reminder (0 when it was already shown), when to ring, how many calls are left,
+// and how many a snoozed reminder gets.
+export type Alarm = { id: string; title: string; notifyAt: number; ringAt: number; left: number; tries: number; afterMs: number; againMs: number; seconds: number };
+export function alarms(items: Item[], now: number, cfg?: RingCfg): Alarm[] {
+  const afterMs = (cfg?.ringAfter ?? AFTER_MINUTES) * 60000;
+  const againMs = (cfg?.ringAgain ?? AGAIN_MINUTES) * 60000;
+  return items
+    .flatMap((i) => {
+      if (!canRing(i)) return [];
+      const from = ringTime(i);
+      if (i.ringAck === from) return [];
+      const since = (i.rings || []).filter((r) => r.at >= from);
+      const tries = cfg?.ringTries ?? TRIES;
+      const left = tries - since.length;
+      if (left <= 0 || since.some((r) => r.result === 'answered')) return [];
+      const ringAt = since.length ? since[since.length - 1].at + againMs : from + afterMs;
+      if (now - ringAt > STALE_MS) return [];
+      return [{ id: i.id, title: i.title.slice(0, 120), notifyAt: since.length ? 0 : from, ringAt, left, tries, afterMs, againMs, seconds: ringSeconds(cfg) }];
+    })
+    .sort((a, b) => a.ringAt - b.ringAt)
+    .slice(0, 50);
+}
 // One call at a time: the earliest due task rings first.
 export function nextRing(items: Item[], now: number, cfg?: RingCfg) {
   return items
@@ -73,4 +96,12 @@ export function waitingCalls(items: Item[], talkingId: string, now: number, cfg?
   return items
     .filter((i) => i.id !== talkingId && ['remind', 'ring'].includes(ringPhase(i, now, cfg)))
     .sort((a, b) => ringTime(a) - ringTime(b) || (a.id < b.id ? -1 : 1));
+}
+// What the phone did about a reminder or a call while the app was closed, and the change that records it.
+export type Outcome = { id: string; result: 'done' | 'snoozed' | 'seen' | 'missed' | 'declined'; at: number };
+export function outcomePatch(i: Item, o: Outcome): Partial<Item> {
+  if (o.result === 'done') return i.kind === 'task' && i.status === 'open' ? { status: 'done', finished: o.at, due: '' } : acknowledged(i);
+  if (o.result === 'snoozed') return snoozed(i, o.at);
+  if (o.result === 'seen') return acknowledged(i);
+  return rang(i, o.result, o.at);
 }

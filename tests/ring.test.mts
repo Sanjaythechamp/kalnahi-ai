@@ -104,3 +104,25 @@ test('ring history keeps the newest ten', () => {
   assert.equal(i.rings!.length, 10);
   assert.equal(i.rings!.at(-1)!.at, T + 11);
 });
+
+test('the phone is told what is still to ring: the reminder, the call after it, and the calls left', async () => {
+  const { alarms, outcomePatch } = await import('../lib/ring.ts');
+  const a = task();
+  assert.deepEqual(alarms([a], T - min), [
+    { id: 'a', title: 'Call the plumber', notifyAt: T, ringAt: T + min, left: 3, tries: 3, afterMs: min, againMs: 10 * min, seconds: 30 },
+  ]);
+  // After one missed call the reminder is not shown again, and the next call comes after the wait.
+  const once = task(rang(a, 'missed', T + min));
+  assert.deepEqual(
+    alarms([once], T + 2 * min).map((x) => [x.notifyAt, x.ringAt, x.left]),
+    [[0, T + 11 * min, 2]],
+  );
+  // Nothing for a task with the switch off, one already answered, or one whose calls are used up.
+  assert.deepEqual(alarms([task({ ring: false }), task(rang(a, 'answered', T + min))], T), []);
+  assert.deepEqual(alarms([a], T, { ringTries: 0 }), []);
+  // What the phone did is recorded the way the app itself would record it.
+  assert.deepEqual(outcomePatch(a, { id: 'a', result: 'done', at: T + 5 }), { status: 'done', finished: T + 5, due: '' });
+  assert.deepEqual(outcomePatch(a, { id: 'a', result: 'missed', at: T + 5 }), { rings: [{ at: T + 5, result: 'missed' }] });
+  assert.equal(outcomePatch(a, { id: 'a', result: 'seen', at: T + 5 }).ringAck, T);
+  assert.equal(outcomePatch(a, { id: 'a', result: 'snoozed', at: T }).ringFrom, T + 600000);
+});

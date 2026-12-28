@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">kalNahi AI</string>
+    <string name="title_activity_main">kalNahi AI</string>
+    <string name="package_name">ai.kalnahi.app</string>
+    <string name="custom_url_scheme">ai.kalnahi.app</string>
+    <string name="app_url">https://kalnahi-ai.onrender.com</string>
+</resources>

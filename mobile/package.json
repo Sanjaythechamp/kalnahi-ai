@@ -1,0 +1,14 @@
+{
+  "name": "kalnahi-android",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Android shell for kalNahi AI. It opens the hosted app and adds the lock-screen call.",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
+  }
+}

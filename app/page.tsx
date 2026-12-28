@@ -62,6 +62,7 @@ import Home, { micLabels } from './Home';
 import { useRecorder } from './useRecorder';
 import { clockOf, joinSpoken } from '../lib/home';
 import * as bell from '../lib/ring';
+import * as phone from './native';
 import { chime } from './talkAudio';
 import { applyTalk, type TalkReply } from '../lib/talk';
 import { reminderStyles, type ReminderStyle } from '../lib/core';
@@ -520,7 +521,9 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   const [unimproved, setUnimproved] = useState<{ title: string; details: string; after: string }>();
   const reminded = useRef(new Set<string>());
   const anyRing = items.some(bell.canRing);
-  const ringReady = ready && !provider.length;
+  // In the Android app, what the phone did while kalNahi was closed is applied before anything rings here.
+  const [shellRead, setShellRead] = useState(false);
+  const ringReady = ready && !provider.length && shellRead;
   const reminding = ringReady ? items.filter((i) => bell.ringPhase(i, ringNow, cfg) === 'remind') : [];
   // One call at a time. A call that comes due during another waits for it to end, and then for the line to rest.
   const [restUntil, rest] = useState(0);
@@ -563,8 +566,35 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     if (!id) return;
     url.searchParams.delete('talk');
     history.replaceState({}, '', url.pathname + url.search);
-    if (items.some((i) => i.id === id && i.kind === 'task' && i.status === 'open')) talk({ id, start: 'answered', at: Date.now() });
+    if (items.some((i) => i.id === id && bell.callable(i))) talk({ id, start: 'answered', at: Date.now() });
   }, [ready]);
+  useEffect(() => {
+    if (!ready) return;
+    const take = () =>
+      phone
+        .takeOutcomes()
+        .then((list) => {
+          if (!list.length) return;
+          set((old) => ({
+            ...old,
+            items: old.items.map((i) => list.filter((o) => o.id === i.id).reduce((x, o) => ({ ...x, ...bell.outcomePatch(x, o) }), i)),
+          }));
+        })
+        .catch(() => {})
+        .finally(() => setShellRead(true));
+    void take();
+    // While the Android app is in the background the phone rings, not this page, so the two never ring together.
+    const back = () => {
+      if (document.visibilityState === 'visible') void take();
+      else if (phone.inShell()) setShellRead(false);
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [ready]);
+  // The phone keeps its own copy of what is still to ring, so it can do so with the app closed.
+  useEffect(() => {
+    if (ready && shellRead && !provider.length) phone.syncAlarms(bell.alarms(items, Date.now(), cfg));
+  }, [ready, shellRead, provider.length, items, cfg.ringAfter, cfg.ringAgain, cfg.ringTries, cfg.ringSeconds]);
   // If the task vanishes mid-call (deleted in another tab), release the line so later calls can ring.
   useEffect(() => {
     if (talking && !talkItem) talk(undefined);
@@ -635,6 +665,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       };
     });
     talk(undefined);
+    phone.callEnded();
     rest(Date.now() + bell.restAfter(result));
     ringTick(Date.now());
     if (draftedInCall.current) view('review');
