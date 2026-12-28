@@ -27,13 +27,13 @@ const chapters: Chapter[] = [
   },
   {
     id: 'review',
-    title: 'Add a task and approve it',
-    intro: 'After you speak or type, kalNahi shows a plan. Nothing is saved until you approve it.',
+    title: 'Add a task and create it',
+    intro: 'After you speak or type, kalNahi shows a plan. Nothing is saved until you press Create task.',
     spots: [
       ['action', 'One action', 'Each line is one thing kalNahi will create. Tap it to change the title, time or text.'],
       ['remove', 'Remove', 'Takes this one action out of the plan.'],
       ['add', 'Add action', 'Add another task, email or calendar block to the same plan.'],
-      ['approve', 'Approve', 'Saves everything in the plan. Tasks with a time will remind you.'],
+      ['approve', 'Create task', 'Saves everything in the plan. Tasks with a time will remind you.'],
       ['discard', 'Discard plan', 'Throws the whole plan away. Nothing is saved.'],
     ],
   },

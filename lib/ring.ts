@@ -4,6 +4,8 @@ import { start, type Item, type Settings } from './core.ts';
 // does not act on it, kalNahi rings, calls again after a wait while it stays unanswered, and then gives up.
 export type Ring = NonNullable<Item['rings']>[number];
 export type RingPhase = 'none' | 'remind' | 'ring' | 'wait' | 'missed';
+// Minutes between the reminder and the call, unless Settings says otherwise.
+export const AFTER_MINUTES = 1;
 export type RingCfg = Pick<Settings, 'ringAfter' | 'ringSeconds' | 'ringAgain' | 'ringTries'>;
 // How long a phone rings before it gives up, the wait before calling again, and how many calls one reminder gets.
 export const RING_SECONDS = 30,
@@ -36,7 +38,7 @@ export const restAfter = (result: 'answered' | 'missed' | 'declined' | 'snoozed'
 export const ringTime = (i: Item) => i.ringFrom ?? start(i);
 
 export function ringPhase(i: Item, now: number, cfg?: RingCfg): RingPhase {
-  const ringAfter = cfg?.ringAfter ?? 5;
+  const ringAfter = cfg?.ringAfter ?? AFTER_MINUTES;
   const again = (cfg?.ringAgain ?? AGAIN_MINUTES) * 60000;
   if (!canRing(i)) return 'none';
   const from = ringTime(i);

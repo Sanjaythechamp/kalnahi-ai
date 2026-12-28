@@ -9,6 +9,7 @@ import {
   AudioLines,
   Square,
   ArrowUp,
+  Play,
   Plus,
   FileText,
   ArrowUpRight,
@@ -121,6 +122,8 @@ const initial: Workspace = {
   cfg: { name: 'Sanjay', language: 'Hinglish', dark: false },
 };
 const key = 'kalnahi.workspace.1';
+// A task that gets its date and time later is called about too, unless the switch was already set by hand.
+const callByDefault = (i: Item, date: string, time: string) => (i.ring === undefined && date && time ? { ring: true } : {});
 const navigation = {
   Today: House,
   Chat: MessageCircle,
@@ -224,8 +227,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     cfg = w.cfg;
   const planning = link.sarvam ? 'Sarvam AI' : 'Local mode';
   const chosen = items.find((v) => v.id === selected);
-  const approveLabel =
-    'Approve ' + (draft?.actions.length || 0) + ' action' + (draft?.actions.length === 1 ? '' : 's');
+  const approveLabel = (draft?.actions.length || 0) > 1 ? 'Create ' + draft!.actions.length + ' tasks' : 'Create task';
   const needs = items.filter((a) => groupOf(a) === 'Needs you'),
     active = items.filter((a) => groupOf(a) === 'In progress');
   // Recipients already used in this workspace, newest first, offered as one-tap suggestions.
@@ -1146,11 +1148,34 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               </div>
               <ChevronRight className="i" />
             </a>
-            <button className="row" onClick={() => create('email')}>
-              <Symbol kind="email" />
+            <a className="row" href="/demo">
+              <span className="glyph">
+                <Play />
+              </span>
               <div>
-                <h3>Draft email</h3>
-                <small>Write it here, review it, then send</small>
+                <h3>Watch the demo</h3>
+                <small>One minute: add a task, turn on alerts, get the call</small>
+              </div>
+              <ChevronRight className="i" />
+            </a>
+            <button
+              className="row"
+              onClick={() => suggested(cfg.language === 'English' ? example : hinglish)}
+            >
+              <span className="glyph">
+                <Sparkles />
+              </span>
+              <div>
+                <h3>Try an example</h3>
+                <small>Try two actions in one request</small>
+              </div>
+              <ArrowUpRight className="i" />
+            </button>
+            <button className="row" onClick={() => create('task')}>
+              <Symbol kind="task" />
+              <div>
+                <h3>Add a personal task</h3>
+                <small>A reminder with a day and a time</small>
               </div>
               <Plus className="i" />
             </button>
@@ -1159,6 +1184,14 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               <div>
                 <h3>Draft WhatsApp</h3>
                 <small>Choose a time or send it when ready</small>
+              </div>
+              <Plus className="i" />
+            </button>
+            <button className="row" onClick={() => create('email')}>
+              <Symbol kind="email" />
+              <div>
+                <h3>Draft email</h3>
+                <small>Write it here, review it, then send</small>
               </div>
               <Plus className="i" />
             </button>
@@ -1191,19 +1224,6 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
                 </small>
               </div>
               <ChevronRight className="i" />
-            </button>
-            <button
-              className="row"
-              onClick={() => suggested(cfg.language === 'English' ? example : hinglish)}
-            >
-              <span className="glyph">
-                <Sparkles />
-              </span>
-              <div>
-                <h3>Try an example</h3>
-                <small>Try two actions in one request</small>
-              </div>
-              <ArrowUpRight className="i" />
             </button>
             <button className="row" onClick={() => suggested(repair)}>
               <Symbol kind="service" />
@@ -1798,7 +1818,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         <h3>kalNahi calls</h3>
         <label className="field">
           Call me after
-          <select value={s.ringAfter ?? 5} onChange={(event) => config({ ringAfter: Number(event.target.value) })}>
+          <select value={s.ringAfter ?? bell.AFTER_MINUTES} onChange={(event) => config({ ringAfter: Number(event.target.value) })}>
             {[1, 5, 10, 15].map((n) => (
               <option key={n} value={n}>
                 {n} {n === 1 ? 'minute' : 'minutes'}
@@ -1926,7 +1946,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           </button>
         )}
         <p className="note">
-          Approval saves tasks, drafts and calendar blocks in{' '}
+          This saves tasks, drafts and calendar blocks in{' '}
           {account ? 'your cloud account' : 'this browser'}.
           {plan.actions.some((a) => a.kind === 'service') &&
             (account ? ' You can share the service link with your provider.' : ' The service link works on this computer.')}
@@ -2305,8 +2325,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         {i.kind === 'task' && i.status === 'open' && (
           <div className="facts stack">
             <b>kalNahi call</b>
-            <Field label="Task date" type="date" value={i.date} update={(date) => update(i.id, { date, due: date })} />
-            <Field label="Task time" type="time" value={i.time} update={(time) => update(i.id, { time })} />
+            <Field label="Task date" type="date" value={i.date} update={(date) => update(i.id, { date, due: date, ...callByDefault(i, date, i.time) })} />
+            <Field label="Task time" type="time" value={i.time} update={(time) => update(i.id, { time, ...callByDefault(i, i.date, time) })} />
             <label className="inline">
               <input
                 type="checkbox"
@@ -2319,7 +2339,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             <small>
               {i.date && i.time
                 ? 'You get a reminder at this time. If you do not respond, kalNahi rings in this tab ' +
-                  (cfg.ringAfter ?? 5) +
+                  (cfg.ringAfter ?? bell.AFTER_MINUTES) +
                   ' minutes later and you can talk with the AI. Unanswered, it calls again every ' +
                   (cfg.ringAgain ?? bell.AGAIN_MINUTES) +
                   ' minutes, up to ' +
@@ -2345,7 +2365,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               Call me if I miss this
             </label>
             <small>
-              You get a reminder at {clock(i.time)}. If you do not respond, kalNahi rings in this tab {cfg.ringAfter ?? 5} minutes
+              You get a reminder at {clock(i.time)}. If you do not respond, kalNahi rings in this tab {cfg.ringAfter ?? bell.AFTER_MINUTES} minutes
               later.
             </small>
             {(i.rings || []).map((r) => (
@@ -2391,9 +2411,14 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           <button aria-label="kalNahi home" onClick={() => go('Today')}>
             <Brand />
           </button>
-          <a className="guide-link" href="/guide">
-            <BookOpen /> Guide
-          </a>
+          <span className="header-links">
+            <a className="guide-link demo-link" href="/demo" aria-label="Demo video">
+              <Play /> <span>Demo</span>
+            </a>
+            <a className="guide-link" href="/guide">
+              <BookOpen /> Guide
+            </a>
+          </span>
           <button className="avatar" aria-label="Settings" onClick={() => view('settings')}>
             {cfg.name.trim().slice(0, 1).toUpperCase() || <Settings2 />}
           </button>

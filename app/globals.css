@@ -100,6 +100,8 @@ button {
   font-weight: 500;
   transition:
     background 0.2s,
+    color 0.2s,
+    box-shadow 0.2s,
     transform 0.18s,
     filter 0.18s;
   text-align: inherit;
@@ -134,8 +136,26 @@ a:focus-visible {
   .date:hover {
     background: var(--soft);
   }
-  .primary:hover {
-    opacity: 0.89;
+  /* Every button answers the pointer clearly: filled ones turn ember, quiet ones gain an outline, and both lift. */
+  :is(.primary, .bluebtn):not(:disabled):hover {
+    background: var(--ember);
+    color: #11131a;
+    filter: none;
+  }
+  :is(.secondary, .chip, .guide-link, .avatar):not(:disabled):hover {
+    box-shadow: inset 0 0 0 1.5px var(--ink);
+    filter: none;
+  }
+  :is(.primary, .bluebtn, .secondary, .chip, .guide-link):not(:disabled):hover {
+    transform: translateY(-1px);
+  }
+  :is(.primary, .bluebtn, .secondary, .chip, .guide-link):not(:disabled):active {
+    transform: scale(0.975);
+  }
+  .taskcard:hover,
+  .micfab:not(:disabled):hover {
+    filter: none;
+    box-shadow: 0 0 0 2px var(--ember);
   }
   .link:hover {
     text-decoration: underline;
@@ -2876,5 +2896,347 @@ main:has(.home) {
 @media (max-width: 420px) {
   .guide-link {
     padding: 0 11px;
+  }
+}
+
+/* Demo and Guide sit together in the header. On a phone the demo keeps only its icon. */
+.header-links {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.guide-link {
+  transition:
+    box-shadow 0.2s,
+    transform 0.18s;
+}
+@media (max-width: 460px) {
+  .demo-link span {
+    display: none;
+  }
+  .demo-link {
+    padding: 0;
+    width: 38px;
+    justify-content: center;
+  }
+  .header .brand b {
+    display: none;
+  }
+}
+
+/* The opening animation. It keeps its own dark colours, because the theme is not known yet. */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  background:
+    radial-gradient(46% 34% at 18% 12%, #ff5a3655, transparent 70%),
+    radial-gradient(42% 32% at 88% 92%, #ff5a3640, transparent 70%),
+    #11131a;
+  color: #eaf3f7;
+  animation: splash-out 0.45s 1.95s cubic-bezier(0.6, 0, 0.8, 0.2) forwards;
+}
+.seen .splash {
+  display: none;
+}
+.splash svg {
+  overflow: visible;
+  margin-bottom: 10px;
+}
+.splash path {
+  transform-box: view-box;
+  transform-origin: 11px 33px;
+  transform: scale(0) rotate(-70deg);
+  animation: splash-petal 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+.splash path:nth-child(1) {
+  fill: #eaf3f7;
+  animation-delay: 0.1s;
+}
+.splash path:nth-child(2) {
+  fill: #ff5a36;
+  animation-delay: 0.24s;
+}
+.splash path:nth-child(3) {
+  fill: #8b97a8;
+  animation-delay: 0.38s;
+}
+.splash-name {
+  overflow: hidden;
+  font-size: 46px;
+  font-weight: 650;
+  letter-spacing: -0.05em;
+  line-height: 1.15;
+}
+.splash-name span {
+  display: block;
+  transform: translateY(110%);
+  animation: splash-rise 0.55s 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+}
+.splash i {
+  width: 56px;
+  height: 4px;
+  border-radius: 4px;
+  background: #ff5a36;
+  transform: scaleX(0);
+  animation: splash-line 0.4s 1.05s ease-out forwards;
+}
+.splash-line {
+  margin-top: 8px;
+  color: #aab6c4;
+  font-size: 15px;
+  letter-spacing: 0.02em;
+  opacity: 0;
+  animation: splash-fade 0.4s 1.2s ease-out forwards;
+}
+@keyframes splash-petal {
+  to {
+    transform: none;
+  }
+}
+@keyframes splash-rise {
+  to {
+    transform: none;
+  }
+}
+@keyframes splash-line {
+  to {
+    transform: none;
+  }
+}
+@keyframes splash-fade {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes splash-out {
+  to {
+    opacity: 0;
+    transform: scale(1.06);
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash path,
+  .splash-name span,
+  .splash i,
+  .splash-line {
+    animation: none;
+    transform: none;
+    opacity: 1;
+  }
+  .splash {
+    animation: splash-fade 0.3s 1.2s reverse forwards;
+  }
+}
+
+/* The demo: a walkthrough that plays by itself over the guide's pictures. */
+.demo main {
+  max-width: 880px;
+}
+.demo-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+  grid-template-areas:
+    'bars bars'
+    'screen text'
+    'screen controls';
+  grid-template-rows: auto 1fr auto;
+  gap: 18px 36px;
+  margin-top: 24px;
+  padding: 22px;
+  border-radius: 28px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.demo-bars {
+  grid-area: bars;
+  display: flex;
+  gap: 5px;
+}
+.demo-bars span {
+  flex: 1;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+  overflow: hidden;
+}
+.demo-bars .full,
+.demo-bars i {
+  background: var(--ember);
+}
+.demo-bars i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  animation: demo-fill linear forwards;
+}
+@keyframes demo-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.demo-screen {
+  grid-area: screen;
+}
+.demo .guide-shot img {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.45s;
+}
+.demo .guide-shot img.on {
+  opacity: 1;
+}
+.demo-mark {
+  position: absolute;
+  border-radius: 12px;
+  background: #ff5a3626;
+  box-shadow: 0 0 0 3px var(--ember);
+  animation: demo-mark 1.3s ease-out 0.3s infinite both;
+  pointer-events: none;
+}
+@keyframes demo-mark {
+  0% {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  25% {
+    opacity: 1;
+    transform: none;
+    box-shadow:
+      0 0 0 3px var(--ember),
+      0 0 0 3px #ff5a3680;
+  }
+  100% {
+    opacity: 1;
+    box-shadow:
+      0 0 0 3px var(--ember),
+      0 0 0 16px #ff5a3600;
+  }
+}
+.demo-text {
+  grid-area: text;
+  align-self: center;
+  animation: demo-in 0.45s ease-out both;
+}
+@keyframes demo-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.demo-text h2 {
+  margin: 8px 0 10px;
+  color: var(--ink);
+  font-size: clamp(24px, 3.4vw, 32px);
+  letter-spacing: -0.04em;
+}
+.demo-text > p:not(.guide-step) {
+  max-width: 44ch;
+  font-size: 16px;
+}
+.demo-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 11px 16px;
+  border-radius: 16px;
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-weight: 550;
+}
+/* Typed lines appear letter by letter; spoken ones arrive with the sound bars. */
+.demo-line.typed .demo-words {
+  overflow: hidden;
+  white-space: nowrap;
+  max-width: 0;
+  border-right: 2px solid var(--ember);
+  animation: demo-type 2.4s steps(var(--n)) 0.5s forwards;
+}
+@keyframes demo-type {
+  to {
+    max-width: 60ch;
+  }
+}
+.demo-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+}
+.demo-wave b {
+  width: 3px;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ember);
+  animation: demo-wave 0.9s ease-in-out infinite;
+}
+.demo-wave b:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.demo-wave b:nth-child(3) {
+  animation-delay: 0.3s;
+}
+.demo-wave b:nth-child(4) {
+  animation-delay: 0.45s;
+}
+@keyframes demo-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.demo-controls {
+  grid-area: controls;
+  display: flex;
+  gap: 10px;
+}
+.demo-controls .bluebtn {
+  min-width: 132px;
+}
+.demo .guide-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+@media (max-width: 760px) {
+  .demo-stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'bars' 'screen' 'text' 'controls';
+    grid-template-rows: none;
+    padding: 16px;
+  }
+  .demo-screen {
+    justify-self: center;
+    width: min(100%, 250px);
+  }
+  .demo-text {
+    min-height: 190px;
+  }
+  .demo-controls {
+    justify-content: center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo-mark,
+  .demo-wave b,
+  .demo-text {
+    animation: none;
+  }
+  .demo-line.typed .demo-words {
+    animation: none;
+    max-width: none;
+    border: 0;
   }
 }

@@ -128,7 +128,7 @@ export function applyTalk<W extends { items: Item[]; chat: { role: 'user' | 'ass
         made: opts.now,
         ...(action.date ? { due: action.date } : {}),
         // A time that has already passed would ring the moment the call ends.
-        ...(ring && action.date && action.time && start(action) > opts.now ? { ring: true } : {}),
+        ...(action.date && action.time && start(action) > opts.now ? { ring: true } : {}),
       });
   }
   if (reply.made) {

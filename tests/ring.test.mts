@@ -25,9 +25,10 @@ test('anything timed that still needs its owner can ring when the switch is on',
 test('reminder first, ring after the wait, two more calls, then no answer', () => {
   assert.equal(ringPhase(task(), T - 1), 'none');
   assert.equal(ringPhase(task(), T), 'remind');
-  assert.equal(ringPhase(task(), T + 5 * min - 1), 'remind');
-  assert.equal(ringPhase(task(), T + 5 * min), 'ring');
-  assert.equal(ringPhase(task(), T + 1 * min, { ringAfter: 1 }), 'ring');
+  assert.equal(ringPhase(task(), T + 1 * min - 1), 'remind');
+  assert.equal(ringPhase(task(), T + 1 * min), 'ring');
+  assert.equal(ringPhase(task(), T + 5 * min - 1, { ringAfter: 5 }), 'remind');
+  assert.equal(ringPhase(task(), T + 5 * min, { ringAfter: 5 }), 'ring');
   const once = task(rang(task(), 'missed', T + 5 * min));
   assert.equal(ringPhase(once, T + 5 * min + RETRY_MS - 1), 'wait');
   assert.equal(ringPhase(once, T + 5 * min + RETRY_MS), 'ring');
@@ -93,7 +94,7 @@ test('one call at a time: the earliest due task rings, the other waits its turn'
   const a = task(), b = task({ id: 'b', title: 'Gym' }), c = task({ id: 'c', time: '07:58' });
   assert.equal(nextRing([b, a], T + 5 * min)?.id, 'a');
   assert.equal(nextRing([b, a, c], T + 5 * min)?.id, 'c');
-  assert.equal(nextRing([a, b], T + 1 * min), undefined);
+  assert.equal(nextRing([a, b], T + 1 * min - 1), undefined);
   assert.equal(nextRing([{ ...a, ...rang(a, 'answered', T + 5 * min) }, b], T + 6 * min)?.id, 'b');
 });
 
