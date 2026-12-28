@@ -1,8 +1,9 @@
 // The opening animation: the three petals of the mark open, the name follows, then it lifts away.
-// It plays every time the app is opened or refreshed. The small script runs before anything is painted and
-// skips it when the page was reached from inside the app, such as coming back from the guide or the demo.
+// It plays every time the app is opened in a new window or tab, and on a refresh. The small script runs before
+// anything is painted and skips it when moving between pages of the app, such as coming back from the guide.
+// (The referrer cannot tell us that: the app sends none.)
 const once =
-  "try{var n=performance.getEntriesByType('navigation')[0],t=n?n.type:'navigate';if(t==='back_forward'||(t==='navigate'&&document.referrer.indexOf(location.origin)===0))document.documentElement.classList.add('seen')}catch(e){}";
+  "try{var n=performance.getEntriesByType('navigation')[0],r=n&&n.type==='reload',s=sessionStorage.getItem('kn-splash');sessionStorage.setItem('kn-splash','1');if(s&&!r)document.documentElement.classList.add('seen')}catch(e){}";
 
 export default function Splash() {
   return (
