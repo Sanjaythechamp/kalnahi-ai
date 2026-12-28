@@ -125,6 +125,8 @@ export default function Talk(props: {
       let pending: MailDraft | undefined;
       let quiet = 0,
         failures = 0;
+      // Once the task this call is about is done or moved, the AI stops returning to it.
+      let settled = false;
       for (;;) {
         setStatus('Thinking…');
         const { items, cfg, sample, waiting } = live.current.props;
@@ -144,6 +146,7 @@ export default function Talk(props: {
               style: cfg.reminderStyle,
               speech: !sample,
               pending,
+              settled,
               waiting: Object.keys(snap.ids).filter((ref) => due.has(snap.ids[ref])).slice(0, 5),
             }),
           );
@@ -165,6 +168,7 @@ export default function Talk(props: {
           said.push({ role: 'assistant', text: out.say });
           setTurns([...said]);
           live.current.props.onReply(out, snap.ids);
+          if (out.changes.some((c) => snap.ids[c.ref] === item.id)) settled = true;
           pending = out.pending;
           setDraft(pending);
           const offered = mailFor(out, snap.ids, items);

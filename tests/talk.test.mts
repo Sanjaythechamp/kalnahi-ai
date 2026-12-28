@@ -317,7 +317,7 @@ test('markup and doubled full stops never reach the spoken line', async (t) => {
   t.mock.method(globalThis, 'fetch', async () =>
     chat(reply({ say: 'क्या ये हो गया?</arg_value>\n</say> याद दिला दूँगी।। ठीक… है..' })),
   );
-  assert.equal((await talkTurn('k', { ...input, speech: false })).say, 'क्या ये हो गया? याद दिला दूँगी। ठीक. है.');
+  assert.equal((await talkTurn('k', { ...input, language: 'Hindi', speech: false })).say, 'क्या ये हो गया? याद दिला दूँगी। ठीक. है.');
 });
 
 // ---- Emails in a call: written, improved, read back, and saved only after the owner confirms.
@@ -452,6 +452,17 @@ test('the email they heard is kept between turns, takes a reminder time, and is 
   assert.deepEqual([none.made, none.pending], [undefined, undefined]);
 });
 
+test('the model is told the order of a call, and that the task is settled only after the opening turn', async (t) => {
+  const bodies = hearing(t, 'no thanks', [reply({ say: 'Bye.', end: true }), reply({ say: 'Hello.' })]);
+  const out = await talkTurn('k', { ...input, settled: true, speech: false }, clip());
+  assert.equal(out.end, true);
+  assert.match(bodies[0], /anything else you can help with/);
+  assert.match(JSON.parse(JSON.parse(bodies[0]).messages[1].content).settled ? 'yes' : 'no', /yes/);
+  // The turn that opens the call has nothing settled yet, whatever the screen sends.
+  await talkTurn('k', { ...input, settled: true, speech: false });
+  assert.equal('settled' in JSON.parse(JSON.parse(bodies.at(-1)!).messages[1].content), false);
+});
+
 test('dropping the email clears it, and the model is told how emails work and sees the one in progress', async (t) => {
   const bodies = hearing(t, 'forget the email', [reply({ say: 'Dropped.', drop: true })]);
   const out = await talkTurn('k', { ...input, pending: mail(), speech: false }, clip());
@@ -527,6 +538,55 @@ test('saying the saved email is open, when it was not asked for or shown, is ref
   const out = await talkTurn('k', { ...input, pending: mail(), speech: false }, clip());
   assert.equal(bodies.length, 2);
   assert.deepEqual([out.say, out.open, out.made], ['Saved to your list.', '', mail()]);
+});
+
+test('saying a task was moved without moving it, or speaking Hindi when English was chosen, is refused once', async (t) => {
+  const move = { ref: '1', op: 'move' as const, date: '2999-01-05', time: '20:50' };
+  let bodies = hearing(t, 'in 30 minutes', [reply({ say: 'ठीक है, 8:50 PM कर दिया।' }), reply({ say: 'Moved to 8:50 PM.', changes: [move] })]);
+  const out = await talkTurn('k', { ...input, language: 'Hinglish', speech: false }, clip());
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(out.changes, [move]);
+  t.mock.restoreAll();
+  bodies = hearing(t, 'in 30 minutes', [reply({ say: 'I will move that call to 8:24 PM today.' }), reply({ say: 'Moved to 8:24 PM.', changes: [move] })]);
+  assert.deepEqual((await talkTurn('k', { ...input, speech: false }, clip())).changes, [move]);
+  t.mock.restoreAll();
+  bodies = hearing(t, 'what else', [reply({ say: 'बस एक task बाकी है।' }), reply({ say: 'One task is left.' })]);
+  assert.equal((await talkTurn('k', { ...input, speech: false }, clip())).say, 'One task is left.');
+  assert.match(bodies[1], /English only/);
+  t.mock.restoreAll();
+  // A move that was returned, an offer, and Hindi in a Hindi call are all fine.
+  for (const [language, answer] of [
+    ['English', reply({ say: 'Moved to 8:50 PM.', changes: [move] })],
+    ['English', reply({ say: 'Shall I move it to 9 PM?' })],
+    ['Hindi', reply({ say: 'क्या हो गया?' })],
+  ] as const) {
+    bodies = hearing(t, 'later', [answer]);
+    await talkTurn('k', { ...input, language, speech: false }, clip());
+    assert.equal(bodies.length, 1);
+    t.mock.restoreAll();
+  }
+});
+
+test('once the task is settled, a plain "no" ends the call even if the model forgets to; anything more keeps it open', async (t) => {
+  for (const [heard, settled, end] of [
+    ['नहीं बस', true, true],
+    ['no that is all', true, true],
+    ['no but add milk to my list', true, false],
+    ['no', false, false],
+  ] as const) {
+    // The model sometimes marks the task done as it says goodbye. Nobody asked for that.
+    hearing(t, heard, [reply({ say: 'Okay.', changes: settled && end ? [{ ref: '1', op: 'done', date: '', time: '' }] : [] })]);
+    const out = await talkTurn('k', { ...input, settled, speech: false }, clip());
+    assert.deepEqual([out.end, out.changes], [end, []], heard);
+    t.mock.restoreAll();
+  }
+});
+
+test('asked again only for the language, the first answer keeps its changes and only the words are replaced', async (t) => {
+  const move = { ref: '1', op: 'move' as const, date: '2999-01-05', time: '20:50' };
+  hearing(t, 'in 30 minutes', [reply({ say: 'ठीक है, shift कर दिया।', changes: [move] }), reply({ say: 'Done, I pushed it back।' })]);
+  const out = await talkTurn('k', { ...input, speech: false }, clip());
+  assert.deepEqual([out.say, out.changes], ['Done, I pushed it back.', [move]]);
 });
 
 test('saying a task was marked done without marking it is refused once', async (t) => {
