@@ -2911,10 +2911,12 @@ main:has(.home) {
     transform 0.18s;
 }
 @media (max-width: 460px) {
-  .demo-link span {
+  .demo-link span,
+  .settings-link span {
     display: none;
   }
-  .demo-link {
+  .demo-link,
+  .settings-link {
     padding: 0;
     width: 38px;
     justify-content: center;

@@ -2418,10 +2418,10 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
             <a className="guide-link" href="/guide">
               <BookOpen /> Guide
             </a>
+            <button className="guide-link settings-link" aria-label="Settings" onClick={() => view('settings')}>
+              <Settings2 /> <span>Settings</span>
+            </button>
           </span>
-          <button className="avatar" aria-label="Settings" onClick={() => view('settings')}>
-            {cfg.name.trim().slice(0, 1).toUpperCase() || <Settings2 />}
-          </button>
         </div>
       </header>
       <main>
