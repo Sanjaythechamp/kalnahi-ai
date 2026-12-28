@@ -50,6 +50,7 @@ export type RequestInfo = {
   expires: number;
   reference?: string;
 };
+export type Shift = { at: number; from: { date: string; time: string }; to: { date: string; time: string } };
 export type Item = Action & {
   id: string;
   status: 'open' | 'draft' | 'waiting' | 'booked' | 'sent' | 'done' | 'uncertain';
@@ -60,6 +61,8 @@ export type Item = Action & {
   made?: number;
   finished?: number;
   moved?: number;
+  // Every change of date or time after the first: when it was made, and the day and time before and after.
+  shifts?: Shift[];
   service?: RequestInfo;
   ownerKey?: string;
   providerKey?: string;
@@ -231,6 +234,12 @@ export function clock(t: string) {
   if (!t) return '';
   const h = Number(t.slice(0, 2));
   return `${h % 12 || 12}:${t.slice(3)} ${h >= 12 ? 'PM' : 'AM'}`;
+}
+// The record of a task being moved: added when a patch gives an item that already had a day another day or time.
+export function shifted(item: Item, patch: Partial<Item>, now: number): Partial<Item> {
+  const to = { date: patch.date ?? item.date, time: patch.time ?? item.time };
+  if (!item.date || !to.date || (to.date === item.date && to.time === item.time)) return {};
+  return { shifts: [...(item.shifts || []), { at: now, from: { date: item.date, time: item.time }, to }].slice(-30) };
 }
 type Slot = Pick<Action, 'date' | 'time' | 'minutes'>;
 export const start = (a: Slot) => Date.parse(a.date + 'T' + a.time + ':00+05:30');

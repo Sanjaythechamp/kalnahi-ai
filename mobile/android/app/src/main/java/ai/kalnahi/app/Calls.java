@@ -12,6 +12,10 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -28,6 +32,7 @@ final class Calls {
     static final String DONE = "ai.kalnahi.app.DONE";
     static final String TALK = "talk";
     static final String TITLE = "title";
+    static final String TEST = "kn-test";
     private static final String REMINDERS = "reminders";
     private static final String CALLS = "calls";
     private static final long SNOOZE_MS = 600000;
@@ -77,6 +82,54 @@ final class Calls {
             out.put(new JSONObject().put("id", id).put("result", result).put("at", System.currentTimeMillis()));
         } catch (JSONException ignored) {}
         write(c, "outcomes", out);
+    }
+
+    // A short diary of what the phone did, shown in the app so a silent reminder can be explained.
+    static void log(Context c, String line) {
+        JSONArray old = read(c, "log"), kept = new JSONArray();
+        for (int i = Math.max(0, old.length() - 39); i < old.length(); i++) kept.put(old.optString(i));
+        kept.put(new SimpleDateFormat("d MMM HH:mm:ss", Locale.US).format(new Date()) + "  " + line);
+        write(c, "log", kept);
+    }
+
+    // What decides whether a reminder and a call can reach the owner, for the check in Settings.
+    static synchronized JSONObject status(Context c) throws JSONException {
+        NotificationManager manager = c.getSystemService(NotificationManager.class);
+        AlarmManager alarms = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        PowerManager power = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+        JSONArray list = read(c, "alarms");
+        long next = 0;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject a = list.optJSONObject(i);
+            long at = a == null ? 0 : a.optLong("notifyAt") > System.currentTimeMillis() ? a.optLong("notifyAt") : a.optLong("ringAt");
+            if (at > 0 && (next == 0 || at < next)) next = at;
+        }
+        NotificationChannel calls = manager.getNotificationChannel(CALLS);
+        return new JSONObject()
+            .put("notifications", manager.areNotificationsEnabled())
+            .put("callChannel", calls == null || calls.getImportance() >= NotificationManager.IMPORTANCE_HIGH)
+            .put("exact", Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms())
+            .put("fullScreen", Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent())
+            .put("battery", power.isIgnoringBatteryOptimizations(c.getPackageName()))
+            .put("maker", Build.MANUFACTURER)
+            .put("android", Build.VERSION.RELEASE)
+            .put("alarms", list.length())
+            .put("next", next)
+            .put("log", read(c, "log"));
+    }
+
+    // A made-up reminder a few seconds away, to try the whole path with the app closed.
+    static synchronized void test(Context c) throws JSONException {
+        long now = System.currentTimeMillis();
+        JSONArray list = without(read(c, "alarms"), TEST);
+        JSONObject a = new JSONObject()
+            .put("id", TEST).put("title", "Test call from kalNahi").put("notifyAt", now + 15000).put("ringAt", now + 30000)
+            .put("left", 1).put("tries", 1).put("afterMs", 15000).put("againMs", 600000).put("seconds", 30);
+        list.put(a);
+        cancel(c, TEST);
+        write(c, "alarms", list);
+        schedule(c, a);
+        log(c, "test set: reminder in 15 s, call in 30 s");
     }
 
     static synchronized JSONArray takeOutcomes(Context c) {
@@ -135,16 +188,21 @@ final class Calls {
             if (a == null) continue;
             cancel(c, a.optString("id"));
             // The website no longer expects this one, so whatever the phone was showing for it goes too.
-            if (find(list, a.optString("id")) == null) clear(c, a.optString("id"));
+            if (find(list, a.optString("id")) == null && !TEST.equals(a.optString("id"))) clear(c, a.optString("id"));
         }
+        // A test in progress is the phone's own and stays.
+        JSONObject test = find(old, TEST);
+        if (test != null && find(list, TEST) == null) list.put(test);
         write(c, "alarms", list);
         for (int i = 0; i < list.length(); i++) if (list.optJSONObject(i) != null) schedule(c, list.optJSONObject(i));
+        log(c, "list from the app: " + list.length() + " to ring");
     }
 
     // After a restart the phone forgets its alarms, so they are set again from the stored list.
     static synchronized void again(Context c) {
         JSONArray list = read(c, "alarms");
         for (int i = 0; i < list.length(); i++) if (list.optJSONObject(i) != null) schedule(c, list.optJSONObject(i));
+        log(c, "phone restarted or app updated: " + list.length() + " set again");
     }
 
     // ---- notifications
@@ -179,8 +237,12 @@ final class Calls {
 
     static synchronized void remind(Context c, String id) {
         JSONObject a = find(read(c, "alarms"), id);
-        if (a == null || MainActivity.visible) return;
+        if (a == null || MainActivity.visible) {
+            log(c, "reminder time: " + (a == null ? "not on the list any more" : "app is open, so the app shows it"));
+            return;
+        }
         channels(c);
+        log(c, "reminder shown: " + a.optString("title"));
         Notification note = new Notification.Builder(c, REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_k)
             .setColor(0xffff5a36)
@@ -198,8 +260,12 @@ final class Calls {
     static synchronized void ring(Context c, String id) {
         JSONArray list = read(c, "alarms");
         JSONObject a = find(list, id);
-        if (a == null || a.optInt("left") <= 0 || MainActivity.visible) return;
+        if (a == null || a.optInt("left") <= 0 || MainActivity.visible) {
+            log(c, "call time: " + (a == null ? "not on the list any more" : MainActivity.visible ? "app is open, so the app rings" : "no calls left"));
+            return;
+        }
         channels(c);
+        log(c, "ringing: " + a.optString("title"));
         String title = a.optString("title");
         Intent screen = new Intent(c, CallActivity.class)
             .setData(Uri.parse("kalnahi://item/" + Uri.encode(id)))
@@ -246,6 +312,7 @@ final class Calls {
         cancel(c, id);
         clear(c, id);
         record(c, id, result);
+        log(c, "call " + result);
         int left = a.optInt("left") - 1;
         try {
             a.put("ringing", false).put("left", left).put("notifyAt", 0).put("ringAt", System.currentTimeMillis() + a.optLong("againMs", 600000));

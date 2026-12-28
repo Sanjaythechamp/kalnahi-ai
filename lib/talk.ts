@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { emailOk, planSchema, reviewCopy, start, type Action, type Item } from './core.ts';
+import { emailOk, planSchema, reviewCopy, shifted, start, type Action, type Item } from './core.ts';
 import { retimed } from './ring.ts';
 
 // An email worked on during a call. date and time are when the owner wants to be reminded to send it.
@@ -114,7 +114,7 @@ export function applyTalk<W extends { items: Item[]; chat: { role: 'user' | 'ass
         due: change.date,
         ...(change.date > item.date && item.date ? { moved: (item.moved || 0) + 1 } : {}),
       });
-    items = items.map((i) => (i === item ? { ...i, ...patch } : i));
+    items = items.map((i) => (i === item ? { ...i, ...patch, ...shifted(item, patch, opts.now) } : i));
   }
   const added: Item[] = [];
   const drafts: Action[] = [];

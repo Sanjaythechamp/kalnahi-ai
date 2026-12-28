@@ -126,3 +126,17 @@ test('the phone is told what is still to ring: the reminder, the call after it, 
   assert.equal(outcomePatch(a, { id: 'a', result: 'seen', at: T + 5 }).ringAck, T);
   assert.equal(outcomePatch(a, { id: 'a', result: 'snoozed', at: T }).ringFrom, T + 600000);
 });
+
+test('moving a task is remembered: the day and time before and after, each time', async () => {
+  const { shifted } = await import('../lib/core.ts');
+  const a = task();
+  const once = shifted(a, { date: '2026-08-01', time: '09:00' }, 5);
+  assert.deepEqual(once.shifts, [{ at: 5, from: { date: a.date, time: a.time }, to: { date: '2026-08-01', time: '09:00' } }]);
+  const twice = shifted({ ...a, ...once, date: '2026-08-01', time: '09:00' }, { time: '18:00' }, 9);
+  assert.equal(twice.shifts!.length, 2);
+  assert.deepEqual(twice.shifts![1].to, { date: '2026-08-01', time: '18:00' });
+  // Giving a task its first day, saving the same time again, or changing something else is not a move.
+  assert.deepEqual(shifted({ ...a, date: '', time: '' }, { date: '2026-08-01' }, 5), {});
+  assert.deepEqual(shifted(a, { date: a.date, time: a.time }, 5), {});
+  assert.deepEqual(shifted(a, { title: 'x' }, 5), {});
+});

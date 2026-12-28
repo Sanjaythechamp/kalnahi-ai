@@ -793,8 +793,18 @@ dialog::backdrop {
 body:has(dialog[open]) {
   overflow: hidden;
 }
+/* The title and the close button stay in view while the rest of the dialog scrolls under them. */
+dialog {
+  --pad: 26px;
+}
 dialog .bar {
-  margin-bottom: 18px;
+  position: sticky;
+  /* Sticks at the dialog's own edge, over its padding, so nothing shows above it. */
+  top: calc(-1 * var(--pad));
+  z-index: 5;
+  background: var(--card);
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 10px;
+  padding: var(--pad) var(--pad) 10px;
 }
 dialog .bar .icon {
   background: var(--soft);
@@ -884,8 +894,10 @@ dialog.voice {
   background: var(--bg);
 }
 .voice .bar {
+  top: 0;
   margin: 0;
-  padding: 16px 20px 0;
+  padding: 16px 20px 6px;
+  background: var(--bg);
 }
 .voicebody {
   display: flex;
@@ -1404,6 +1416,7 @@ dialog.drawer {
   max-height: 100dvh;
   border-radius: 0 26px 26px 0;
   border-width: 0 1px 0 0;
+  --pad: 22px;
   padding: 22px;
   animation: drawer 0.22s ease;
 }
@@ -3241,4 +3254,62 @@ main:has(.home) {
     max-width: none;
     border: 0;
   }
+}
+
+/* Shift history: each time a task was moved, oldest first. */
+.shifts summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.shifts ol {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+.shifts li {
+  display: grid;
+  gap: 2px;
+}
+.shifts s {
+  color: var(--muted);
+}
+
+/* Phone alerts check, shown in Settings inside the Android app. */
+.phone-alerts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.phone-alerts li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 14px;
+}
+.phone-alerts li.bad span {
+  color: var(--ember, #ff5a36);
+  font-weight: 600;
+}
+.phone-alerts li.warn {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.phone-log {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--soft);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow: auto;
 }

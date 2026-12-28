@@ -24,3 +24,21 @@ export async function takeOutcomes(): Promise<Outcome[]> {
 export function callEnded() {
   ask('callEnded')?.catch(() => {});
 }
+
+// What decides whether the phone can remind and ring, and its diary of what it did lately.
+export type PhoneStatus = {
+  notifications: boolean;
+  callChannel: boolean;
+  exact: boolean;
+  fullScreen: boolean;
+  battery: boolean;
+  maker: string;
+  android: string;
+  alarms: number;
+  next: number;
+  log: string[];
+};
+export const phoneStatus = async () => (await ask('status')) as PhoneStatus | undefined;
+// A test reminder in 15 seconds and a test call in 30.
+export const testCall = () => ask('test');
+export const openPhoneSetting = (what: 'notifications' | 'battery' | 'fullScreen' | 'exact' | 'app') => ask('open', { what });

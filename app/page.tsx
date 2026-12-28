@@ -63,6 +63,7 @@ import { useRecorder } from './useRecorder';
 import { clockOf, joinSpoken } from '../lib/home';
 import * as bell from '../lib/ring';
 import * as phone from './native';
+import { PhoneAlerts } from './PhoneAlerts';
 import { chime } from './talkAudio';
 import { applyTalk, type TalkReply } from '../lib/talk';
 import { reminderStyles, type ReminderStyle } from '../lib/core';
@@ -102,7 +103,11 @@ import {
   overlaps,
   preferredWindow,
   outsideWindow,
+  shifted,
 } from '../lib/core';
+
+// A day and time as the shift history shows them: "Tue, 30 Dec, 5:00 PM".
+const slotText = (s: { date: string; time: string }) => pretty(s.date) + (s.time ? ', ' + clock(s.time) : '');
 
 type Draft = Plan & { engine: string; limited?: true };
 
@@ -304,7 +309,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
       const item = old.items.find((i) => i.id === id);
       if (!item) return old;
       // Record when things get finished and how often they are pushed later. Patterns reads these.
-      const track: Partial<Item> = {};
+      const track: Partial<Item> = shifted(item, patch, Date.now());
       if (patch.status === 'done' && item.status !== 'done') track.finished = Date.now();
       if (patch.status && patch.status !== 'done' && item.status === 'done') track.finished = undefined;
       if (patch.due && item.due && patch.due > item.due) track.moved = (item.moved || 0) + 1;
@@ -1782,6 +1787,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
     const styleKey = s.reminderStyle ? voiceKey(account?.user.id || 'local', s.reminderStyle) : '';
     return (
       <div className="stack">
+        <PhoneAlerts />
         <h3>AI voice</h3>
         <label className="field">
           Reminder voice style
@@ -2196,6 +2202,26 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
           <strong>To {i.kind === 'instagram' ? '@' + i.recipient : i.recipient}</strong>
         )}
         {i.details && <p className="text">{i.details}</p>}
+        {!!i.shifts?.length && (
+          <details className="shifts" open={i.shifts.length <= 3}>
+            <summary>
+              Moved {i.shifts.length === 1 ? 'once' : i.shifts.length + ' times'}
+            </summary>
+            <ol>
+              {i.shifts.map((s, n) => (
+                <li key={s.at + '/' + n}>
+                  <span>
+                    <s>{slotText(s.from)}</s> → <b>{slotText(s.to)}</b>
+                  </span>
+                  <small>
+                    Changed on{' '}
+                    {new Date(s.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+                  </small>
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
         {linkedMail && (
           <button className="secondary" onClick={() => details(linkedMail)}>
             Open the email: {linkedMail.title}
