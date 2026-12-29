@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { z } from 'zod';
 import { localPlan, planSchema, empty, kinds, reminderStyles, type Offer, type Connection } from '../../../lib/core';
@@ -20,11 +20,12 @@ import {
   loginInput,
   refreshSession,
   sendCode,
+  signInDirect,
   verifyCode,
   workspace,
   type Signed,
 } from '../../../lib/cloud';
-import { approvalOn, createProfile, getProfile, isAdmin, setState, touch, type Profile } from '../../../lib/profile';
+import { approvalOn, createProfile, getProfile, isAdmin, isReviewer, reviewer, setState, touch, type Profile } from '../../../lib/profile';
 import { clientKey, gate } from '../../../lib/gate';
 import { allow, giveBack } from '../../../lib/throttle';
 import { metered, overLimit, pagesOf, type paidOps } from '../../../lib/meter';
@@ -90,7 +91,7 @@ async function checkAccount(action: string, req: NextRequest, s: Session, user: 
   const profile = await getProfile(user.id);
   // An owner who registered before being named in KN_ADMIN_EMAILS, or anyone left waiting from when approval
   // was on. Never undoes a disabled account.
-  if (profile?.state === 'pending' && (isAdmin(user.email) || !approvalOn())) {
+  if (profile?.state === 'pending' && (isAdmin(user.email) || isReviewer(user.email) || !approvalOn())) {
     await setState(user.id, 'active');
     profile.state = 'active';
   }
@@ -165,12 +166,24 @@ async function handle(
   if (cloud && action === 'code') {
     const body = codeInput.parse(await req.json());
     throttleCode(body.email, req.headers);
-    await sendCode(body);
+    // The reviewer account has a fixed code, so there is nothing to send.
+    if (!isReviewer(body.email)) await sendCode(body);
     return { ok: true };
   }
   if (cloud && action === 'login') {
     const body = loginInput.parse(await req.json());
     throttleLogin(body.email, req.headers);
+    const fixed = reviewer();
+    if (fixed?.email === body.email) {
+      // Both are six digits, so the comparison takes the same time whatever was typed.
+      if (!timingSafeEqual(Buffer.from(body.token), Buffer.from(fixed.code)))
+        throw new DisplayError('That code is wrong or has expired. Request a new one.', 401);
+      const signed = await signInDirect(body.email);
+      remember(s, signed);
+      // A reviewer goes straight in: the account is made here instead of on the form that asks for a name.
+      if (!(await getProfile(signed.id))) await register(signed, { name: 'Reviewer', phone: '' });
+      return { ok: true };
+    }
     remember(s, await verifyCode(body));
     return { ok: true };
   }

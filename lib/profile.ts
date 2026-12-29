@@ -22,6 +22,16 @@ export function isAdmin(email: string) {
   return owners.includes(clean(email));
 }
 
+// One shared account for people who are testing the app and should not need an inbox, set by KN_REVIEW_EMAIL and
+// KN_REVIEW_CODE together. It signs in with that fixed 6-digit code, no email is sent, and it never waits for
+// approval. Off unless both are set, and never for an owner's address.
+export function reviewer() {
+  const email = clean(process.env.KN_REVIEW_EMAIL || '');
+  const code = (process.env.KN_REVIEW_CODE || '').trim();
+  return /^[^@\s]+@[^@\s]+$/.test(email) && /^[0-9]{6}$/.test(code) && !isAdmin(email) ? { email, code } : undefined;
+}
+export const isReviewer = (email: string) => reviewer()?.email === clean(email);
+
 // New accounts wait for the owner's approval only when KN_APPROVAL is "on". Otherwise a verified email is enough.
 export const approvalOn = () => process.env.KN_APPROVAL?.trim() === 'on';
 
@@ -46,7 +56,7 @@ export async function createProfile(user: { id: string; email: string }, input: 
     'kn_profiles',
     'POST',
     { select: '*' },
-    { user_id: user.id, email, name, phone, state: isAdmin(email) || !approvalOn() ? 'active' : 'pending', daily_limit_paise: 2500 },
+    { user_id: user.id, email, name, phone, state: isAdmin(email) || isReviewer(email) || !approvalOn() ? 'active' : 'pending', daily_limit_paise: 2500 },
   );
   return row;
 }

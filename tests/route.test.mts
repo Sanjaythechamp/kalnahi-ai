@@ -73,6 +73,8 @@ function cloud(t: TestContext, state?: State) {
     if (url.pathname.startsWith('/auth/')) {
       if (db.authStatus) return Response.json({}, { status: db.authStatus });
       if (url.pathname.endsWith('/otp')) return Response.json({});
+      if (url.pathname.endsWith('/admin/generate_link'))
+        return Response.json({ action_link: 'https://db.example.org/x', email_otp: '123456' });
       if (url.pathname.endsWith('/verify') && body.token !== '123456') return Response.json({}, { status: 403 });
       if (url.pathname.endsWith('/token')) {
         if (body.refresh_token !== db.token) return Response.json({}, { status: 400 });
@@ -174,6 +176,57 @@ test('a wrong code signs nobody in', async (t) => {
   const res = await browser().post('login', { email: db.email, token: '000000' });
   assert.equal(res.status, 401);
   assert.equal(res.data.error, 'That code is wrong or has expired. Request a new one.');
+  assert.deepEqual(res.cookies, []);
+});
+
+test('the reviewer account signs in with its fixed code, with no email, form or approval', async (t) => {
+  const db = cloud(t);
+  process.env.KN_REVIEW_EMAIL = db.email.toUpperCase();
+  process.env.KN_REVIEW_CODE = '482913';
+  const b = browser();
+  assert.deepEqual((await b.post('code', { email: db.email })).data, { ok: true });
+  assert.equal(db.calls.length, 0);
+  // The code Supabase would accept for anyone else is not the reviewer's code.
+  assert.equal((await b.post('login', { email: db.email, token: '123456' })).status, 401);
+  assert.equal(db.calls.length, 0);
+  assert.deepEqual((await b.post('login', { email: db.email, token: '482913' })).data, { ok: true });
+  assert.deepEqual(db.calls[0], { path: '/auth/v1/admin/generate_link', method: 'POST', body: { type: 'magiclink', email: db.email } });
+  b.as(db.id);
+  assert.deepEqual((await b.post('bootstrap')).data, {
+    cloud: true,
+    user: { id: db.id, email: db.email },
+    profile: { state: 'active', name: 'Reviewer', admin: false },
+  });
+  assert.equal((await b.post('status')).status, 200);
+  // Signing in again keeps the account that is already there.
+  assert.equal((await browser().post('login', { email: db.email, token: '482913' })).status, 200);
+  assert.equal(db.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/kn_profiles')).length, 1);
+});
+
+test('the fixed code works for the reviewer address only, and only when both settings are valid', async (t) => {
+  const db = cloud(t, 'active');
+  process.env.KN_REVIEW_EMAIL = 'reviewer@example.org';
+  process.env.KN_REVIEW_CODE = '482913';
+  assert.equal((await browser().post('login', { email: db.email, token: '482913' })).status, 401);
+  // A code that is not six digits, or an owner's address, turns the reviewer account off.
+  process.env.KN_REVIEW_EMAIL = db.email;
+  process.env.KN_REVIEW_CODE = '4829';
+  db.wait(600001);
+  assert.equal((await browser().post('login', { email: db.email, token: '482913' })).status, 401);
+  process.env.KN_REVIEW_CODE = '482913';
+  process.env.KN_ADMIN_EMAILS = db.email;
+  assert.equal((await browser().post('login', { email: db.email, token: '482913' })).status, 401);
+  assert.equal(db.calls.filter((c) => c.path.endsWith('/generate_link')).length, 0);
+});
+
+test('a reviewer sign-in that Supabase cannot complete is an outage, not a wrong code', async (t) => {
+  const db = cloud(t);
+  process.env.KN_REVIEW_EMAIL = db.email;
+  process.env.KN_REVIEW_CODE = '482913';
+  db.authStatus = 403;
+  const res = await browser().post('login', { email: db.email, token: '482913' });
+  assert.equal(res.status, 503);
+  assert.deepEqual(res.data, unavailable);
   assert.deepEqual(res.cookies, []);
 });
 

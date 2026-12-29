@@ -79,6 +79,7 @@ Before you fill these in, you need a hosting service that can run the app (step 
 | `SARVAM_API_KEY` | Your Sarvam key. Everyone's AI requests use it and spend your credits. Without it the AI features do not work. |
 | `KN_ADMIN_EMAILS` | Your email address, for example `you@example.com`. Separate several owners with commas. |
 | `KN_APPROVAL` | Optional. Set it to `on` to make new accounts wait for your approval on `/admin`. Left blank, anyone who verifies their email can use the app straight away, within their daily limit. |
+| `KN_REVIEW_EMAIL` and `KN_REVIEW_CODE` | Optional. A shared test account for reviewers: an email address and a 6-digit code that you choose. Whoever enters both on the sign-in screen goes straight in. No email is sent, no name is asked and the account does not wait for approval. Set both or neither, do not use an owner's address, and remove both when the review is over. |
 | `KN_CLIENT_IP_HEADER` | Optional. Leave it blank if unsure. See below. |
 
 **Set `KN_ADMIN_EMAILS` before you sign in for the first time.** An account listed there is Active as soon as it registers. If you registered before it was set, your account waits for approval. To recover it, set the variable, restart the server, then sign in again or press **Check again**.

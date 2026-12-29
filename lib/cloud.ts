@@ -74,6 +74,33 @@ export async function verifyCode(body: unknown) {
   );
 }
 
+// Signs one address in without an email: Supabase makes the code it would have sent, and that code is used at once.
+// It creates the account the first time. Only for the reviewer account, whose fixed code was checked by the caller.
+export async function signInDirect(email: string) {
+  const down = 'Sign-in is unavailable right now. Try again shortly.';
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  const res = await fetch(process.env.SUPABASE_URL + '/auth/v1/admin/generate_link', {
+    method: 'POST',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+    headers: {
+      apikey: key,
+      ...(key.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer ' + key }),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ type: 'magiclink', email }),
+  });
+  const made = z.object({ email_otp: z.string().min(1) }).safeParse(res.ok ? await res.json() : undefined);
+  if (!made.success) throw new DisplayError(down, 503);
+  try {
+    return await signed(await auth('verify', { type: 'email', email, token: made.data.email_otp }), down);
+  } catch (err) {
+    // The code was made a moment ago, so a refusal here is a fault on the server, not a wrong code.
+    throw err instanceof DisplayError ? new DisplayError(down, 503) : err;
+  }
+}
+
 // Throws a 401 only when Supabase refuses the token; an outage is a different status.
 export async function refreshSession(refreshToken: string) {
   return signed(
