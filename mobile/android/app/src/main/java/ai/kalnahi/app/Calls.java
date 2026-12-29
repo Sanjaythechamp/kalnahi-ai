@@ -33,7 +33,8 @@ final class Calls {
     static final String TALK = "talk";
     static final String TITLE = "title";
     static final String TEST = "kn-test";
-    private static final String REMINDERS = "reminders";
+    // A channel keeps the sound it was first made with, so a new sound needs a new channel.
+    private static final String REMINDERS = "reminders2";
     private static final String CALLS = "calls";
     private static final long SNOOZE_MS = 600000;
     private static final int REMINDER = 1;
@@ -211,6 +212,14 @@ final class Calls {
         NotificationManager manager = c.getSystemService(NotificationManager.class);
         NotificationChannel reminders = new NotificationChannel(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH);
         reminders.setDescription("A task or event whose time has come.");
+        reminders.setSound(
+            Uri.parse("android.resource://" + c.getPackageName() + "/" + R.raw.reminder),
+            new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        );
+        reminders.enableVibration(true);
         NotificationChannel calls = new NotificationChannel(CALLS, "kalNahi calls", NotificationManager.IMPORTANCE_HIGH);
         calls.setDescription("kalNahi rings when a reminder was not acted on.");
         calls.setSound(
@@ -224,6 +233,7 @@ final class Calls {
         calls.setVibrationPattern(new long[] { 0, 800, 600, 800, 600 });
         calls.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         calls.setBypassDnd(false);
+        manager.deleteNotificationChannel("reminders");
         manager.createNotificationChannel(reminders);
         manager.createNotificationChannel(calls);
     }

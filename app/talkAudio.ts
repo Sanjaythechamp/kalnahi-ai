@@ -38,26 +38,10 @@ export function ringtone(): () => void {
   }
 }
 
-// A short two-note chime for a reminder. Silent when the browser has not yet allowed sound.
+// The reminder sound, played from a file. Silent when the browser has not yet allowed sound.
 export function chime() {
   try {
-    const context = audioContext();
-    const t = context.currentTime;
-    [880, 1175].forEach((hz, n) => {
-      const tone = context.createOscillator();
-      const gain = context.createGain();
-      const at = t + n * 0.18;
-      tone.type = 'sine';
-      tone.frequency.value = hz;
-      gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(0.22, at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.6);
-      tone.connect(gain).connect(context.destination);
-      tone.start(at);
-      tone.stop(at + 0.65);
-    });
-    void context.resume().catch(() => {});
-    setTimeout(() => void context.close().catch(() => {}), 1500);
+    void new Audio('/sounds/reminder.wav').play().catch(() => {});
   } catch {
     // The reminder still shows without sound.
   }
