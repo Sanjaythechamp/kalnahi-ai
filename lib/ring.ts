@@ -9,7 +9,7 @@ export const AFTER_MINUTES = 1;
 export type RingCfg = Pick<Settings, 'ringAfter' | 'ringSeconds' | 'ringAgain' | 'ringTries'>;
 // How long a phone rings before it gives up, the wait before calling again, and how many calls one reminder gets.
 export const RING_SECONDS = 30,
-  AGAIN_MINUTES = 10,
+  AGAIN_MINUTES = 2,
   TRIES = 3,
   RETRY_MS = AGAIN_MINUTES * 60000,
   SNOOZE_MS = 600000,

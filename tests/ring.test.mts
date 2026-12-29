@@ -109,13 +109,13 @@ test('the phone is told what is still to ring: the reminder, the call after it, 
   const { alarms, outcomePatch } = await import('../lib/ring.ts');
   const a = task();
   assert.deepEqual(alarms([a], T - min), [
-    { id: 'a', title: 'Call the plumber', notifyAt: T, ringAt: T + min, left: 3, tries: 3, afterMs: min, againMs: 10 * min, seconds: 30 },
+    { id: 'a', title: 'Call the plumber', notifyAt: T, ringAt: T + min, left: 3, tries: 3, afterMs: min, againMs: 2 * min, seconds: 30 },
   ]);
   // After one missed call the reminder is not shown again, and the next call comes after the wait.
   const once = task(rang(a, 'missed', T + min));
   assert.deepEqual(
     alarms([once], T + 2 * min).map((x) => [x.notifyAt, x.ringAt, x.left]),
-    [[0, T + 11 * min, 2]],
+    [[0, T + 3 * min, 2]],
   );
   // Nothing for a task with the switch off, one already answered, or one whose calls are used up.
   assert.deepEqual(alarms([task({ ring: false }), task(rang(a, 'answered', T + min))], T), []);
