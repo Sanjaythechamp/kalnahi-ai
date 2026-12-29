@@ -723,7 +723,7 @@ footer .link {
   border-color: transparent;
 }
 .chat {
-  height: clamp(300px, calc(100dvh - var(--dock) - 229px), 740px);
+  height: clamp(240px, calc(100dvh - var(--dock) - 229px - var(--above, 0px)), 740px);
   display: flex;
   flex-direction: column;
   padding: 20px;
@@ -759,6 +759,18 @@ footer .link {
 .bubble .link {
   display: flex;
   margin-top: 10px;
+}
+.bubblehead .link svg {
+  width: 15px;
+  height: 15px;
+}
+.clearchat {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 .chatbottom {
   display: grid;
@@ -1034,7 +1046,7 @@ dialog.voice {
   }
   .chat {
     padding: 15px;
-    height: max(300px, calc(100dvh - var(--dock) - 206px));
+    height: max(240px, calc(100dvh - var(--dock) - 206px - var(--above, 0px)));
     gap: 8px;
   }
   .chatbottom {

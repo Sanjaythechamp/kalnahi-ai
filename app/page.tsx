@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   House,
   MessageCircle,
@@ -222,6 +222,8 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   const [, redraw] = useState(0);
   const [upload, pick] = useState<File>(),
     [docJob, remember] = useState<{ job: string; name: string }>();
+  const [clearing, askClear] = useState(false);
+  const chatTop = useRef<HTMLElement>(null);
   const feed = useRef<HTMLDivElement>(null),
     input = useRef<HTMLInputElement>(null),
     audio = useRef<HTMLAudioElement | null>(null),
@@ -411,6 +413,19 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   useEffect(() => {
     if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
   }, [page, w.chat]);
+  // A reminder shown above the chat takes its height out of the chat, so the conversation stays above the dock
+  // instead of being pushed under it.
+  useLayoutEffect(() => {
+    const el = chatTop.current;
+    if (!el?.parentElement) return;
+    const fit = () => {
+      const above = el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top;
+      el.style.setProperty('--above', Math.max(0, Math.round(above)) + 'px');
+    };
+    fit();
+    addEventListener('resize', fit);
+    return () => removeEventListener('resize', fit);
+  });
   const [reminders, enableReminders] = useState(false);
   const alerted = useRef(new Set<string>());
   const announced = useRef(new Set<string>());
@@ -1320,7 +1335,7 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
   }
   function chatView() {
     return (
-      <section className="narrow">
+      <section className="narrow" ref={chatTop}>
         {top(
           'Chat',
           link.sarvam
@@ -1329,11 +1344,38 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
         )}
         <div className="card chat">
           <div ref={feed} className="feed" role="log">
-            <div className="bubblehead">
+            <div className="bubblehead between">
               <Brand />
+              {w.chat.length > 0 && !clearing && (
+                <button className="link" onClick={() => askClear(true)}>
+                  <Trash2 /> Clear chat
+                </button>
+              )}
             </div>
+            {clearing && (
+              <div className="info clearchat" role="alertdialog" aria-label="Clear chat">
+                <span>Clear all messages in this chat? Your tasks stay as they are.</span>
+                <span className="actions">
+                  <button
+                    className="bluebtn"
+                    onClick={() => {
+                      // Only the conversation goes. Tasks, drafts and a plan waiting for review are kept.
+                      set((old) => ({ ...old, chat: [] }));
+                      askClear(false);
+                      tell('Chat cleared. Your tasks were not changed.');
+                    }}
+                  >
+                    Clear messages
+                  </button>
+                  <button className="secondary" onClick={() => askClear(false)}>
+                    Cancel
+                  </button>
+                </span>
+              </div>
+            )}
             <div className="bubble">
-              Tell me what you want to get done. I’ll prepare a plan for you to review.
+              Create a task from here: tell me what you want to get done and I’ll prepare a plan for you to review.
+              You can also just chat with me and ask general questions.
             </div>
             {w.chat.map((m, index) => (
               <div key={index} className={'bubble ' + (m.role === 'user' ? 'mine' : '')}>
@@ -1354,27 +1396,15 @@ function WorkspaceApp({ account }: { account?: Account<Workspace> }) {
               </div>
             ))}
           </div>
-          <div className="chatbottom">
-            <div className="actions">
-              {draft ? (
+          {draft && (
+            <div className="chatbottom">
+              <div className="actions">
                 <button className="bluebtn" onClick={() => view('review')}>
                   Review plan
                 </button>
-              ) : (
-                <>
-                  <button className="chip" onClick={() => suggested(repair)}>
-                    RO service
-                  </button>
-                  <button className="chip" onClick={() => suggested(hinglish)}>
-                    Hinglish
-                  </button>
-                  <button className="chip" onClick={() => suggested(example)}>
-                    Two actions
-                  </button>
-                </>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </section>
     );
